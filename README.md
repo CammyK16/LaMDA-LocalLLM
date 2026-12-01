@@ -1,4 +1,5 @@
-# LaMDA
+# LaMDA-LocalLLM
+A fork of LaMDA, exploring the possibilities and abilities of current local LLMs for FPGA design 
 
 **Language Model-Assisted Electronic Design Automation Framework**
 
