@@ -10,6 +10,8 @@ Evaluation/ResBench/Outputs/
 clockInfo.txt
 tight_setup_hold_pins.txt
 Tests/Outputs/
+Tests/output/
+Tests/debug/
 .env
 
 

@@ -1,0 +1,24 @@
+#-----------------------------------------------------------
+# Vivado v2026.2 (64-bit)
+# SW Build 6713330 on Sat Nov 07 07:29:37 UTC 2026
+# IP Build 6713107 on Fri Nov 06 12:30:50 MST 2026
+# SharedData Build 6713030 on Mon Nov 09 13:08:47 MST 2026
+# Start of session at: Thu Nov 26 01:27:04 2026
+# Process ID         : 17004
+# Current directory  : /home/cammy/Diss/LaMDA/LaMDA-FPGA
+# Command line       : vivado -mode gui
+# Log file           : /home/cammy/Diss/LaMDA/LaMDA-FPGA/vivado.log
+# Journal file       : /home/cammy/Diss/LaMDA/LaMDA-FPGA/vivado.jou
+# Running On         : DESKTOP-5BN88V6
+# Platform           : Ubuntu
+# Operating System   : Ubuntu 24.04.5 LTS
+# Processor Detail   : AMD Ryzen 9 5950X 16-Core Processor
+# CPU Frequency      : 3400.037 MHz
+# CPU Physical cores : 16
+# CPU Logical cores  : 32
+# Host memory        : 25196 MB
+# Swap memory        : 17179 MB
+# Total Virtual      : 42376 MB
+# Available Virtual  : 40586 MB
+#-----------------------------------------------------------
+start_gui

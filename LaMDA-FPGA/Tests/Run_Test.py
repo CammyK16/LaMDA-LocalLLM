@@ -1,6 +1,8 @@
 """Lightweight pytest pipeline tests with one test item per pipeline step."""
 
 import argparse
+from contextlib import contextmanager
+import glob as glob_mod
 import json
 import os
 import sys
@@ -16,10 +18,12 @@ from LLM_Interface.LLMClient import LLMClient
 from utils import (
     SYSTEM_PROMPT,
     DESIGN_PROMPT,
+    PipelineLogger,
     check_simulation_passed,
     create_outputs_folder,
     extract_design_info,
     extract_script,
+    resolve_debug_dir,
 )
 
 
@@ -78,13 +82,29 @@ def _parse_bool_env(name, default=False):
 
 def _runtime_config():
     return {
-        "model": os.getenv("TEST_MODEL", "gpt-4o"),
-        "max_tokens": int(os.getenv("TEST_MAX_TOKENS", "3000")),
+        "model": os.getenv("TEST_MODEL") or os.getenv("LLM_MODEL", "gpt-4o"),
+        "max_tokens": int(os.getenv("TEST_MAX_TOKENS", "30000")),
         "temperature": float(os.getenv("TEST_TEMPERATURE", "1.0")),
         "top_p": float(os.getenv("TEST_TOP_P", "1.0")),
         "fpga_part": os.getenv("TEST_FPGA_PART", "xc7z020clg400-1"),
         "verbose": _parse_bool_env("TEST_VERBOSE", default=False),
+        "debug_dir": resolve_debug_dir(TESTS_DIR, "LAMDA_DEBUG"),
     }
+
+
+@contextmanager
+def _stage(ctx, stage_label):
+    _start(stage_label)
+    logger = ctx["logger"]
+    logger.record_stage(stage_label, "FAILED")
+    try:
+        yield logger
+    except pytest.skip.Exception as exc:
+        logger.record_stage(stage_label, "SKIPPED", str(exc))
+        raise
+    else:
+        logger.record_stage(stage_label, "PASSED")
+        _passed(stage_label)
 
 
 def _start(step_name):
@@ -95,24 +115,34 @@ def _passed(step_name):
     print(f"[PASSED] {step_name}")
 
 
-def _generate_and_extract(llm_client, prompt, output_file, start_marker, end_marker):
+def _generate_and_extract(llm_client, prompt, output_file, start_marker, end_marker, logger=None, stage_label=None):
     cfg = _runtime_config()
-    content, _ = llm_client.generate_content(
-        prompt=prompt,
-        system_prompt=SYSTEM_PROMPT,
-        max_tokens=cfg["max_tokens"],
-        temperature=cfg["temperature"],
-        top_p=cfg["top_p"],
-    )
 
-    with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
+    for attempt in range(2):
+        content, _ = llm_client.generate_content(
+            prompt=prompt,
+            system_prompt=SYSTEM_PROMPT,
+            max_tokens=cfg["max_tokens"],
+            temperature=cfg["temperature"],
+            top_p=cfg["top_p"],
+        )
+        if logger and stage_label:
+            logger.log_llm(stage_label, attempt + 1, prompt, content, llm_client)
 
-    try:
-        extract_script(tmp_path, output_file, start_marker, end_marker, verbose=False)
-    finally:
-        os.unlink(tmp_path)
+        with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as tmp:
+            tmp.write(content)
+            tmp_path = tmp.name
+
+        try:
+            extract_script(tmp_path, output_file, start_marker, end_marker, verbose=False)
+            if logger and stage_label:
+                logger.log_files(stage_label, [output_file])
+            return
+        except ValueError:
+            if attempt == 1:
+                raise
+        finally:
+            os.unlink(tmp_path)
 
 
 def _get_llm_client(ctx):
@@ -153,7 +183,10 @@ def pipeline_ctx(tmp_path_factory):
         str(vivado_reports_dir / "Implementation"),
     )
 
-    return {
+    cfg = _runtime_config()
+    logger = PipelineLogger(TESTS_DIR, debug_dir=cfg["debug_dir"], model=cfg["model"])
+
+    ctx = {
         "outputs_dir": str(outputs_dir),
         "design_files_dir": str(design_files_dir),
         "vivado_project_dir": str(vivado_project_dir),
@@ -165,243 +198,272 @@ def pipeline_ctx(tmp_path_factory):
         "checker_file": None,
         "constraints_file": None,
         "parsed_reports_file": None,
+        "logger": logger,
     }
+    yield ctx
+    logger.write_summary(design_name=ctx["design_name"], design_file=ctx["design_file"])
 
 
 class TestPipelineFlow:
     def test_01_design_generation(self, pipeline_ctx):
-        step = "1. design_generation"
-        _start(step)
+        with _stage(pipeline_ctx, "01_design_generation") as logger:
+            prompt_file = os.path.join(TESTS_DIR, "example_prompt.txt")
+            assert os.path.exists(prompt_file)
+            with open(prompt_file, "r") as f:
+                prompt_content = f.read()
 
-        prompt_file = os.path.join(TESTS_DIR, "example_prompt.txt")
-        assert os.path.exists(prompt_file)
-        with open(prompt_file, "r") as f:
-            prompt_content = f.read()
+            llm_client = _get_llm_client(pipeline_ctx)
+            cfg = _runtime_config()
+            for attempt in range(2):
+                full_prompt = f"{prompt_content}\n\n{DESIGN_PROMPT}"
+                content, _ = llm_client.generate_content(
+                    prompt=full_prompt,
+                    system_prompt=SYSTEM_PROMPT,
+                    max_tokens=cfg["max_tokens"],
+                    temperature=cfg["temperature"],
+                    top_p=cfg["top_p"],
+                )
+                logger.log_llm("01_design_generation", attempt + 1, full_prompt, content, llm_client)
+                if "module " in content and "endmodule" in content:
+                    break
 
-        llm_client = _get_llm_client(pipeline_ctx)
-        cfg = _runtime_config()
-        content, _ = llm_client.generate_content(
-            prompt=f"{prompt_content}\n\n{DESIGN_PROMPT}",
-            system_prompt=SYSTEM_PROMPT,
-            max_tokens=cfg["max_tokens"],
-            temperature=cfg["temperature"],
-            top_p=cfg["top_p"],
-        )
+            with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as tmp:
+                tmp.write(content)
+                tmp_path = tmp.name
 
-        with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as tmp:
-            tmp.write(content)
-            tmp_path = tmp.name
+            try:
+                design_name = extract_design_info(tmp_path)
+                design_file = os.path.join(pipeline_ctx["design_files_dir"], f"{design_name}.v")
+                extract_script(tmp_path, design_file, "// Start Verilog Design\n", "\n// End Verilog Design", verbose=False)
+            finally:
+                os.unlink(tmp_path)
 
-        try:
-            design_name = extract_design_info(tmp_path)
-            design_file = os.path.join(pipeline_ctx["design_files_dir"], f"{design_name}.v")
-            extract_script(tmp_path, design_file, "// Start Verilog Design\n", "\n// End Verilog Design", verbose=False)
-        finally:
-            os.unlink(tmp_path)
-
-        assert os.path.exists(design_file)
-        pipeline_ctx["design_name"] = design_name
-        pipeline_ctx["design_file"] = design_file
-        _passed(step)
+            assert os.path.exists(design_file)
+            logger.log_files("01_design_generation", [design_file])
+            pipeline_ctx["design_name"] = design_name
+            pipeline_ctx["design_file"] = design_file
 
     def test_02_testbench_generation(self, pipeline_ctx):
-        step = "2. testbench_generation"
-        _start(step)
+        with _stage(pipeline_ctx, "02_testbench_generation") as logger:
+            if not pipeline_ctx["design_file"]:
+                pytest.skip("Step 1 not completed")
 
-        if not pipeline_ctx["design_file"]:
-            pytest.skip("Step 1 not completed")
+            with open(pipeline_ctx["design_file"], "r") as f:
+                design_content = f.read()
 
-        with open(pipeline_ctx["design_file"], "r") as f:
-            design_content = f.read()
+            llm_client = _get_llm_client(pipeline_ctx)
+            testbench_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}_tb.v")
+            _generate_and_extract(
+                llm_client,
+                f"{design_content}\n\n{TESTBENCH_PROMPT}",
+                testbench_file,
+                "// Start Verilog Testbench\n",
+                "\n// End Verilog Testbench",
+                logger=logger,
+                stage_label="02_testbench_generation",
+            )
 
-        llm_client = _get_llm_client(pipeline_ctx)
-        testbench_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}_tb.v")
-        _generate_and_extract(
-            llm_client,
-            f"{design_content}\n\n{TESTBENCH_PROMPT}",
-            testbench_file,
-            "// Start Verilog Testbench\n",
-            "\n// End Verilog Testbench",
-        )
-
-        assert os.path.exists(testbench_file)
-        pipeline_ctx["testbench_file"] = testbench_file
-        _passed(step)
+            assert os.path.exists(testbench_file)
+            pipeline_ctx["testbench_file"] = testbench_file
 
     def test_03_checker_generation(self, pipeline_ctx):
-        step = "3. checker_generation"
-        _start(step)
+        with _stage(pipeline_ctx, "03_checker_generation") as logger:
+            if not pipeline_ctx["testbench_file"]:
+                pytest.skip("Step 2 not completed")
 
-        if not pipeline_ctx["testbench_file"]:
-            pytest.skip("Step 2 not completed")
+            with open(pipeline_ctx["testbench_file"], "r") as f:
+                testbench_content = f.read()
 
-        with open(pipeline_ctx["testbench_file"], "r") as f:
-            testbench_content = f.read()
+            llm_client = _get_llm_client(pipeline_ctx)
+            checker_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}_checker.py")
+            _generate_and_extract(
+                llm_client,
+                f"{testbench_content}\n\n{CHECKER_PROMPT}",
+                checker_file,
+                "// Start Python Checker\n",
+                "\n// End Python Checker",
+                logger=logger,
+                stage_label="03_checker_generation",
+            )
 
-        llm_client = _get_llm_client(pipeline_ctx)
-        checker_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}_checker.py")
-        _generate_and_extract(
-            llm_client,
-            f"{testbench_content}\n\n{CHECKER_PROMPT}",
-            checker_file,
-            "// Start Python Checker\n",
-            "\n// End Python Checker",
-        )
-
-        assert os.path.exists(checker_file)
-        pipeline_ctx["checker_file"] = checker_file
-        _passed(step)
+            assert os.path.exists(checker_file)
+            pipeline_ctx["checker_file"] = checker_file
 
     def test_04_constraints_generation(self, pipeline_ctx):
-        step = "4. constraints_generation"
-        _start(step)
+        with _stage(pipeline_ctx, "04_constraints_generation") as logger:
+            if not pipeline_ctx["design_file"]:
+                pytest.skip("Step 1 not completed")
 
-        if not pipeline_ctx["design_file"]:
-            pytest.skip("Step 1 not completed")
+            with open(pipeline_ctx["design_file"], "r") as f:
+                design_content = f.read()
 
-        with open(pipeline_ctx["design_file"], "r") as f:
-            design_content = f.read()
+            llm_client = _get_llm_client(pipeline_ctx)
+            constraints_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}.xdc")
+            _generate_and_extract(
+                llm_client,
+                f"{design_content}\n\n{CONSTRAINTS_PROMPT}",
+                constraints_file,
+                "// Start Constraints\n",
+                "\n// End Constraints",
+                logger=logger,
+                stage_label="04_constraints_generation",
+            )
 
-        llm_client = _get_llm_client(pipeline_ctx)
-        constraints_file = os.path.join(pipeline_ctx["design_files_dir"], f"{pipeline_ctx['design_name']}.xdc")
-        _generate_and_extract(
-            llm_client,
-            f"{design_content}\n\n{CONSTRAINTS_PROMPT}",
-            constraints_file,
-            "// Start Constraints\n",
-            "\n// End Constraints",
-        )
-
-        assert os.path.exists(constraints_file)
-        pipeline_ctx["constraints_file"] = constraints_file
-        _passed(step)
+            assert os.path.exists(constraints_file)
+            pipeline_ctx["constraints_file"] = constraints_file
 
     def test_05_simulation(self, pipeline_ctx):
-        step = "5. simulation"
-        _start(step)
+        with _stage(pipeline_ctx, "05_simulation") as logger:
+            if not pipeline_ctx["design_file"] or not pipeline_ctx["testbench_file"]:
+                pytest.skip("Steps 1-2 not completed")
 
-        if not pipeline_ctx["design_file"] or not pipeline_ctx["testbench_file"]:
-            pytest.skip("Steps 1-2 not completed")
+            vivado = _get_vivado(pipeline_ctx)
+            cfg = _runtime_config()
+            name = pipeline_ctx["design_name"]
+            try:
+                vivado.run_vivado(
+                    project_name=name,
+                    project_dir=pipeline_ctx["vivado_project_dir"],
+                    log_path=pipeline_ctx["vivado_logs_dir"],
+                    design_files_dir=pipeline_ctx["design_files_dir"],
+                    fpga_part=cfg["fpga_part"],
+                    mode="sim",
+                    verbose=cfg["verbose"],
+                )
+            finally:
+                logger.log_files("05_simulation", [
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"vivado_sim_{name}.tcl"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_sim.log"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_sim.jou"),
+                    *glob_mod.glob(os.path.join(pipeline_ctx["vivado_project_dir"], "**", "logic_sim.txt"), recursive=True),
+                ])
 
-        vivado = _get_vivado(pipeline_ctx)
-        cfg = _runtime_config()
-        vivado.run_vivado(
-            project_name=pipeline_ctx["design_name"],
-            project_dir=pipeline_ctx["vivado_project_dir"],
-            log_path=pipeline_ctx["vivado_logs_dir"],
-            design_files_dir=pipeline_ctx["design_files_dir"],
-            fpga_part=cfg["fpga_part"],
-            mode="sim",
-            verbose=cfg["verbose"],
-        )
-
-        sim_log = os.path.join(pipeline_ctx["vivado_logs_dir"], f"{pipeline_ctx['design_name']}_sim.log")
-        assert os.path.exists(sim_log)
-        assert check_simulation_passed(sim_log, verbose=cfg["verbose"])
-        _passed(step)
+            sim_log = os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_sim.log")
+            assert os.path.exists(sim_log)
+            passed = check_simulation_passed(sim_log, verbose=cfg["verbose"])
+            logger.log_text("05_simulation", "check_result.txt", f"check_simulation_passed={passed}\n")
+            assert passed
 
     def test_06_synthesis(self, pipeline_ctx):
-        step = "6. synthesis"
-        _start(step)
+        with _stage(pipeline_ctx, "06_synthesis") as logger:
+            if not pipeline_ctx["design_file"]:
+                pytest.skip("Step 1 not completed")
 
-        if not pipeline_ctx["design_file"]:
-            pytest.skip("Step 1 not completed")
-
-        vivado = _get_vivado(pipeline_ctx)
-        cfg = _runtime_config()
-        vivado.run_vivado(
-            project_name=pipeline_ctx["design_name"],
-            project_dir=pipeline_ctx["vivado_project_dir"],
-            log_path=pipeline_ctx["vivado_logs_dir"],
-            design_files_dir=pipeline_ctx["design_files_dir"],
-            fpga_part=cfg["fpga_part"],
-            mode="synth",
-            verbose=cfg["verbose"],
-        )
-        _passed(step)
+            vivado = _get_vivado(pipeline_ctx)
+            cfg = _runtime_config()
+            name = pipeline_ctx["design_name"]
+            try:
+                vivado.run_vivado(
+                    project_name=name,
+                    project_dir=pipeline_ctx["vivado_project_dir"],
+                    log_path=pipeline_ctx["vivado_logs_dir"],
+                    design_files_dir=pipeline_ctx["design_files_dir"],
+                    fpga_part=cfg["fpga_part"],
+                    mode="synth",
+                    verbose=cfg["verbose"],
+                )
+            finally:
+                logger.log_files("06_synthesis", [
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"vivado_synth_{name}.tcl"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_synth.log"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_synth.jou"),
+                    *glob_mod.glob(os.path.join(pipeline_ctx["vivado_reports_dir"], "synthesis", "*.txt")),
+                ])
 
     def test_07_implementation(self, pipeline_ctx):
-        step = "7. implementation"
-        _start(step)
+        with _stage(pipeline_ctx, "07_implementation") as logger:
+            if not pipeline_ctx["design_file"]:
+                pytest.skip("Step 1 not completed")
+            synth_checkpoint = os.path.join(pipeline_ctx["vivado_project_dir"], "synth.dcp")
+            if not os.path.exists(synth_checkpoint):
+                pytest.skip("Synthesis checkpoint not available")
 
-        if not pipeline_ctx["design_file"]:
-            pytest.skip("Step 1 not completed")
-
-        vivado = _get_vivado(pipeline_ctx)
-        cfg = _runtime_config()
-        vivado.run_vivado(
-            project_name=pipeline_ctx["design_name"],
-            project_dir=pipeline_ctx["vivado_project_dir"],
-            log_path=pipeline_ctx["vivado_logs_dir"],
-            design_files_dir=pipeline_ctx["design_files_dir"],
-            fpga_part=cfg["fpga_part"],
-            mode="impl",
-            verbose=cfg["verbose"],
-        )
-        _passed(step)
+            vivado = _get_vivado(pipeline_ctx)
+            cfg = _runtime_config()
+            name = pipeline_ctx["design_name"]
+            try:
+                vivado.run_vivado(
+                    project_name=name,
+                    project_dir=pipeline_ctx["vivado_project_dir"],
+                    log_path=pipeline_ctx["vivado_logs_dir"],
+                    design_files_dir=pipeline_ctx["design_files_dir"],
+                    fpga_part=cfg["fpga_part"],
+                    mode="impl",
+                    verbose=cfg["verbose"],
+                )
+            finally:
+                logger.log_files("07_implementation", [
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"vivado_impl_{name}.tcl"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_impl.log"),
+                    os.path.join(pipeline_ctx["vivado_logs_dir"], f"{name}_impl.jou"),
+                    *glob_mod.glob(os.path.join(pipeline_ctx["vivado_reports_dir"], "implementation", "*.txt")),
+                ])
 
     def test_08_parse_reports(self, pipeline_ctx):
-        step = "8. parse_reports"
-        _start(step)
+        with _stage(pipeline_ctx, "08_parse_reports") as logger:
+            parser = ReportParser()
+            impl_reports_dir = os.path.join(pipeline_ctx["vivado_reports_dir"], "implementation")
+            parsed_reports = parser.batch_parse(impl_reports_dir)
+            parsed_logs = parser.batch_parse(pipeline_ctx["vivado_logs_dir"])
+            parsed_all = {**parsed_reports, **parsed_logs}
 
-        parser = ReportParser()
-        impl_reports_dir = os.path.join(pipeline_ctx["vivado_reports_dir"], "implementation")
-        parsed_reports = parser.batch_parse(impl_reports_dir)
-        parsed_logs = parser.batch_parse(pipeline_ctx["vivado_logs_dir"])
-        parsed_all = {**parsed_reports, **parsed_logs}
+            parsed_reports_file = os.path.join(pipeline_ctx["outputs_dir"], "parsed_reports.json")
+            with open(parsed_reports_file, "w") as f:
+                json.dump(parsed_all, f, indent=4)
 
-        parsed_reports_file = os.path.join(pipeline_ctx["outputs_dir"], "parsed_reports.json")
-        with open(parsed_reports_file, "w") as f:
-            json.dump(parsed_all, f, indent=4)
-
-        assert os.path.exists(parsed_reports_file)
-        pipeline_ctx["parsed_reports_file"] = parsed_reports_file
-        _passed(step)
+            assert os.path.exists(parsed_reports_file)
+            logger.log_files("08_parse_reports", [parsed_reports_file])
+            pipeline_ctx["parsed_reports_file"] = parsed_reports_file
 
     def test_09_recommendations(self, pipeline_ctx):
-        step = "9. recommendations"
-        _start(step)
+        with _stage(pipeline_ctx, "09_recommendations") as logger:
+            if not pipeline_ctx["parsed_reports_file"]:
+                pytest.skip("Step 8 not completed")
 
-        if not pipeline_ctx["parsed_reports_file"]:
-            pytest.skip("Step 8 not completed")
+            with open(pipeline_ctx["parsed_reports_file"], "r") as f:
+                parsed_content = json.dumps(json.load(f), indent=2)
 
-        with open(pipeline_ctx["parsed_reports_file"], "r") as f:
-            parsed_content = json.dumps(json.load(f), indent=2)
+            llm_client = _get_llm_client(pipeline_ctx)
+            cfg = _runtime_config()
+            recommendation_prompt = f"Here are the parsed implementation reports:\n\n{parsed_content}\n\n{RECOMMENDATION_PROMPT}"
+            rec_content, _ = llm_client.generate_content(
+                prompt=recommendation_prompt,
+                system_prompt=SYSTEM_PROMPT,
+                max_tokens=cfg["max_tokens"],
+                temperature=cfg["temperature"],
+                top_p=cfg["top_p"],
+            )
+            logger.log_llm("09_recommendations", 1, recommendation_prompt, rec_content, llm_client)
 
-        llm_client = _get_llm_client(pipeline_ctx)
-        cfg = _runtime_config()
-        rec_content, _ = llm_client.generate_content(
-            prompt=f"Here are the parsed implementation reports:\n\n{parsed_content}\n\n{RECOMMENDATION_PROMPT}",
-            system_prompt=SYSTEM_PROMPT,
-            max_tokens=cfg["max_tokens"],
-            temperature=cfg["temperature"],
-            top_p=cfg["top_p"],
-        )
+            start_marker = "// Start Recommendation"
+            end_marker = "// End Recommendation"
+            start_index = rec_content.find(start_marker)
+            end_index = rec_content.find(end_marker, start_index)
+            assert start_index != -1 and end_index != -1
 
-        start_marker = "// Start Recommendation"
-        end_marker = "// End Recommendation"
-        start_index = rec_content.find(start_marker)
-        end_index = rec_content.find(end_marker, start_index)
-        assert start_index != -1 and end_index != -1
+            recommendations = rec_content[start_index + len(start_marker):end_index].strip()
+            recommendations_file = os.path.join(pipeline_ctx["outputs_dir"], "recommendations.txt")
+            with open(recommendations_file, "w") as f:
+                f.write(recommendations)
 
-        recommendations = rec_content[start_index + len(start_marker):end_index].strip()
-        recommendations_file = os.path.join(pipeline_ctx["outputs_dir"], "recommendations.txt")
-        with open(recommendations_file, "w") as f:
-            f.write(recommendations)
-
-        assert os.path.exists(recommendations_file)
-        assert len(recommendations) > 0
-        _passed(step)
+            assert os.path.exists(recommendations_file)
+            assert len(recommendations) > 0
+            logger.log_files("09_recommendations", [recommendations_file])
 
 
 def _parse_cli_args():
     parser = argparse.ArgumentParser(description="Run the test pipeline with configurable runtime parameters.")
-    parser.add_argument("--model", default="gpt-4o", help="LLM model to use for generation.")
-    parser.add_argument("--max_tokens", type=int, default=3000, help="Max tokens for LLM generation.")
+    parser.add_argument("--model", default=os.getenv("LLM_MODEL", "gpt-4o"), help="LLM model to use for generation.")
+    parser.add_argument("--max_tokens", type=int, default=30000, help="Max tokens for LLM generation, including reasoning.")
     parser.add_argument("--temperature", type=float, default=1.0, help="Sampling temperature for LLM generation.")
     parser.add_argument("--top_p", type=float, default=1.0, help="Top-p value for LLM generation.")
     parser.add_argument("--fpga_part", default="xc7z020clg400-1", help="Target FPGA part number.")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose Vivado/checker logs.")
+    debug_group = parser.add_mutually_exclusive_group()
+    debug_group.add_argument("--debug", metavar="DIR", nargs="?", const="1",
+                             help="Enable debug logging (default: Tests/debug, or custom DIR). Overrides LAMDA_DEBUG.")
+    debug_group.add_argument("--no-debug", action="store_true",
+                             help="Disable debug logging. Overrides LAMDA_DEBUG.")
     return parser.parse_known_args()
 
 
@@ -414,6 +476,10 @@ if __name__ == "__main__":
     os.environ["TEST_TOP_P"] = str(args.top_p)
     os.environ["TEST_FPGA_PART"] = args.fpga_part
     os.environ["TEST_VERBOSE"] = "1" if args.verbose else "0"
+    if args.no_debug:
+        os.environ["LAMDA_DEBUG"] = "0"
+    elif args.debug is not None:
+        os.environ["LAMDA_DEBUG"] = args.debug
 
     pytest_args = [__file__, "-v"]
     if args.verbose:

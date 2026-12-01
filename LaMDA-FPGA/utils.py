@@ -4,8 +4,10 @@ Shared functions and constants used across testing and evaluation pipelines.
 """
 
 import os
+import shutil
 import time
 import tempfile
+from datetime import datetime
 
 
 # Common prompt templates
@@ -220,3 +222,99 @@ def check_simulation_passed(sim_log_path, verbose=False):
                     print("Simulation FAILED")
                 return False
     return False
+
+
+def resolve_debug_dir(base_dir, env_var="LAMDA_DEBUG", cli_override=None):
+    """Resolve debug directory from CLI override or environment variable, or None if disabled."""
+    raw = cli_override if cli_override is not None else os.getenv(env_var, "")
+    val = str(raw).strip().strip('"').strip("'")
+    if not val or val.lower() in {"0", "false", "no", "n", "off"}:
+        return None
+    if val.lower() in {"1", "true", "yes", "y", "on"}:
+        return os.path.join(base_dir, "debug")
+    return val if os.path.isabs(val) else os.path.abspath(os.path.join(base_dir, val))
+
+
+class PipelineLogger:
+    """Manages per-run summary output and optional numbered stage debug artifacts."""
+
+    def __init__(self, base_dir, debug_dir=None, model=None):
+        self.base_dir = os.path.abspath(base_dir)
+        self.output_dir = os.path.join(self.base_dir, "output")
+        self.debug_dir = os.path.abspath(debug_dir) if debug_dir else None
+        self.model = model
+        self.stages = {}
+        self.started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if self.debug_dir:
+            shutil.rmtree(self.debug_dir, ignore_errors=True)
+            os.makedirs(self.debug_dir, exist_ok=True)
+
+    def stage_dir(self, stage_label):
+        """Return (and create) the numbered stage debug directory when debugging is enabled."""
+        if not self.debug_dir:
+            return None
+        path = os.path.join(self.debug_dir, stage_label)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def record_stage(self, stage_label, status, detail=None):
+        """Record pass/fail/skip status for a pipeline stage."""
+        self.stages[stage_label] = (status, detail)
+
+    def log_llm(self, stage_label, attempt, prompt, content, llm_client=None):
+        """Save LLM prompt, response, and reasoning for a stage attempt."""
+        sdir = self.stage_dir(stage_label)
+        if not sdir:
+            return
+        prefix = os.path.join(sdir, f"attempt_{attempt}")
+        with open(f"{prefix}_prompt.txt", "w", encoding="utf-8") as f:
+            f.write(prompt or "")
+        with open(f"{prefix}_response.txt", "w", encoding="utf-8") as f:
+            f.write(content or "")
+        reasoning = getattr(llm_client, "last_reasoning_content", "") if llm_client else ""
+        if reasoning:
+            with open(f"{prefix}_reasoning.txt", "w", encoding="utf-8") as f:
+                f.write(reasoning)
+
+    def log_text(self, stage_label, filename, text):
+        """Write arbitrary text (e.g. check results) into the stage debug folder."""
+        sdir = self.stage_dir(stage_label)
+        if not sdir:
+            return
+        with open(os.path.join(sdir, filename), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def log_files(self, stage_label, paths):
+        """Copy existing files into the stage debug folder."""
+        sdir = self.stage_dir(stage_label)
+        if not sdir:
+            return
+        for path in paths:
+            if path and os.path.isfile(path):
+                shutil.copy2(path, os.path.join(sdir, os.path.basename(path)))
+
+    def write_summary(self, design_name=None, design_file=None):
+        """Write brief last-run summary and final design file into output/."""
+        os.makedirs(self.output_dir, exist_ok=True)
+        for existing in os.listdir(self.output_dir):
+            if existing.endswith(".v"):
+                os.remove(os.path.join(self.output_dir, existing))
+
+        if design_file and os.path.isfile(design_file):
+            dest_name = f"{design_name}.v" if design_name else os.path.basename(design_file)
+            shutil.copy2(design_file, os.path.join(self.output_dir, dest_name))
+
+        lines = [
+            f"Run Timestamp : {self.started_at}",
+            f"Model         : {self.model or 'unknown'}",
+            f"Design Name   : {design_name or 'N/A'}",
+            f"Debug Dir     : {self.debug_dir or 'disabled'}",
+            "",
+            "Stage Results:",
+        ]
+        for stage, (status, detail) in self.stages.items():
+            suffix = f" ({detail})" if detail else ""
+            lines.append(f"  {stage}: {status}{suffix}")
+
+        with open(os.path.join(self.output_dir, "summary.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")

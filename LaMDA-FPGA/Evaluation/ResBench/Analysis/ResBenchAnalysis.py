@@ -168,6 +168,8 @@ class ReportParser:
     def batch_parse(self, directory, log_severities=None):
         """Parse all report files in a directory."""
         results = {}
+        if not os.path.isdir(directory):
+            return results
         for file in os.listdir(directory):
             if file.endswith(".txt") or file.endswith(".log"):
                 path = os.path.join(directory, file)

@@ -1,0 +1,191 @@
+=== ResBench Run Summary ===
+ID: 1
+module: parity_8bit
+llm_model: qwen3.6:35b-a3b
+token_count: 470
+llm_time [s]: 15.089011907577515
+eda_time [s]: 72.55784320831299
+Functional Verification: PASS
+Synthesis: PASS
+Implementation: PASS
+LUTs: 2
+Slack [ns]: inf
+Data Path Delay [ns]: 7.307
+LUTConstraint: PASS
+DelayConstraint: FAIL
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+=== ResBench Run Summary ===
+ID: 2
+module: mux4to1
+llm_model: qwen3.6:35b-a3b
+token_count: 325
+llm_time [s]: 14.52268099784851
+eda_time [s]: 72.69650554656982
+Functional Verification: PASS
+Synthesis: PASS
+Implementation: PASS
+LUTs: 1
+Slack [ns]: inf
+Data Path Delay [ns]: 6.844
+LUTConstraint: PASS
+DelayConstraint: PASS
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+=== Pipeline Completed Successfully ===
+
+=== ResBench Run Summary ===
+ID: 3
+module: majority
+llm_model: qwen3.6:35b-a3b
+token_count: 155
+llm_time [s]: 23.35756254196167
+eda_time [s]: 11.883356094360352
+Functional Verification: FAIL
+Synthesis: FAIL
+Implementation: FAIL
+LUTs: inf
+Slack [ns]: inf
+Data Path Delay [ns]: inf
+LUTConstraint: FAIL
+DelayConstraint: FAIL
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Pipeline completed with stage failure in simulation.
+
+ERROR: [VRFC 10-2063] Module <majority> not found while processing module instance <uut> [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/majority_tb.v:14]
+ERROR: [XSIM 43-3322] Static elaboration of top level Verilog design unit(s) in library work failed.
+INFO: [USF-XSim-69] 'elaborate' step finished in '1' seconds
+INFO: [USF-XSim-99] Step results log file:'/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/vivado_project/majority.sim/sim_1/behav/xsim/elaborate.log'
+ERROR: [USF-XSim-62] 'elaborate' step failed with error(s). Please check the Tcl console output or '/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/vivado_project/majority.sim/sim_1/behav/xsim/elaborate.log' file for more information.
+ERROR: [Vivado 12-4473] Detected error while running simulation. Please correct the issue and retry this operation.
+ERROR: [Common 17-39] 'launch_simulation' failed due to earlier errors.
+
+=== ResBench Run Summary ===
+ID: 4
+module: bin_to_gray
+llm_model: qwen3.6:35b-a3b
+token_count: 201
+llm_time [s]: 7.7201197147369385
+eda_time [s]: 73.00062012672424
+Functional Verification: PASS
+Synthesis: PASS
+Implementation: PASS
+LUTs: 2
+Slack [ns]: inf
+Data Path Delay [ns]: 6.969
+LUTConstraint: PASS
+DelayConstraint: PASS
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+=== Pipeline Completed Successfully ===
+
+=== ResBench Run Summary ===
+ID: 5
+module: eq_comparator
+llm_model: qwen3.6:35b-a3b
+token_count: 1147
+llm_time [s]: 49.86581540107727
+eda_time [s]: 12.882428646087646
+Functional Verification: FAIL
+Synthesis: FAIL
+Implementation: FAIL
+LUTs: inf
+Slack [ns]: inf
+Data Path Delay [ns]: inf
+LUTConstraint: FAIL
+DelayConstraint: FAIL
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+HOWEVER
+
+============================================================
+Vivado Sim completed successfully.
+Logs are saved in /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/vivado_logs.
+============================================================
+
+Simulation FAILED
+
+Simulation failed. Skipping synthesis and implementation.
+
+It succeeded and failed?
+
+=== ResBench Run Summary ===
+ID: 6
+module: decoder_2to4
+llm_model: qwen3.6:35b-a3b
+token_count: 469
+llm_time [s]: 15.339002132415771
+eda_time [s]: 73.16771483421326
+Functional Verification: PASS
+Synthesis: PASS
+Implementation: PASS
+LUTs: 2
+Slack [ns]: inf
+Data Path Delay [ns]: 7.124
+LUTConstraint: PASS
+DelayConstraint: PASS
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+=== Pipeline Completed Successfully ===
+
+
+== ResBench Run Summary ===
+ID: 7
+module: seven_segment_decoder
+llm_model: qwen3.6:35b-a3b
+token_count: 2772
+llm_time [s]: 86.68450450897217
+eda_time [s]: 7.405449628829956
+Functional Verification: FAIL
+Synthesis: FAIL
+Implementation: FAIL
+LUTs: inf
+Slack [ns]: inf
+Data Path Delay [ns]: inf
+LUTConstraint: FAIL
+DelayConstraint: FAIL
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Pipeline completed with stage failure in simulation.
+
+Seems to be bad output from the LLM
+
+INFO: [VRFC 10-311] analyzing module seven_segment_decoder
+ERROR: [VRFC 10-4982] syntax error near 'case' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:52]
+ERROR: [VRFC 10-8549] Verilog 2000 keyword 'case' used in incorrect context [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:52]
+ERROR: [VRFC 10-4982] syntax error near '4' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:53]
+ERROR: [VRFC 10-4982] syntax error near 'case' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:105]
+ERROR: [VRFC 10-8549] Verilog 2000 keyword 'case' used in incorrect context [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:105]
+ERROR: [VRFC 10-4982] syntax error near '4' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:106]
+ERROR: [VRFC 10-4982] syntax error near 'case' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:161]
+ERROR: [VRFC 10-8549] Verilog 2000 keyword 'case' used in incorrect context [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:161]
+ERROR: [VRFC 10-4982] syntax error near '4' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:162]
+ERROR: [VRFC 10-4982] syntax error near 'endcase' [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:174]
+ERROR: [VRFC 10-8549] Verilog 2000 keyword 'endcase' used in incorrect context [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:174]
+ERROR: [VRFC 10-8530] module 'seven_segment_decoder' is ignored due to previous errors [/home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Outputs/Design_Files/seven_segment_decoder.v:1]
+
+=== ResBench Run Summary ===
+ID: 8
+module: priority_encoder
+llm_model: qwen3.6:35b-a3b
+token_count: 234
+llm_time [s]: 8.743197679519653
+eda_time [s]: 72.21173524856567
+Functional Verification: PASS
+Synthesis: PASS
+Implementation: PASS
+LUTs: 1
+Slack [ns]: inf
+Data Path Delay [ns]: 7.203
+LUTConstraint: PASS
+DelayConstraint: FAIL
+Results JSON: /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+Results logged to /home/cammy/Diss/LaMDA/LaMDA-FPGA/Evaluation/ResBench/Analysis/exp_qwen3.6:35b-a3b_constrained_20261126_141827.json
+
+=== Pipeline Completed Successfully ===

@@ -53,7 +53,7 @@ class VivadoInterface:
         if mode == "sim":
             return self._get_simulation_tcl(project_name, project_dir, design_files_dir, fpga_part)
         elif mode == "synth":
-            return self._get_synthesis_tcl(project_name, project_dir, fpga_part)
+            return self._get_synthesis_tcl(project_name, project_dir, design_files_dir, fpga_part)
         elif mode == "impl":
             return self._get_implementation_tcl(project_name, project_dir, fpga_part)
         else:
@@ -98,22 +98,31 @@ class VivadoInterface:
             exit
             """
     
-    def _get_synthesis_tcl(self, project_name, project_dir, fpga_part):
+    def _get_synthesis_tcl(self, project_name, project_dir, design_files_dir, fpga_part):
         """Generate TCL script for synthesis."""
         return f"""\
             # Define project variables
             set project_name "{project_name}"
             set project_dir "{project_dir}"
+            set design_files_dir "{design_files_dir}"
             set report_dir "reports"
             set part "{fpga_part}"
             set top_module "{project_name}"
 
-            # Create report directories
+            # Create report directories and the project when simulation did not run.
             file mkdir [file join $project_dir $report_dir]
             file mkdir [file join $project_dir $report_dir synthesis]
-
-            # Open the existing project
-            open_project $project_dir/$project_name.xpr
+            if {{![file exists "$project_dir/$project_name.xpr"]}} {{
+                create_project $project_name $project_dir -part $part -force
+                add_files [file join $design_files_dir ${{project_name}}.v]
+                set xdc_file [file join $design_files_dir ${{project_name}}.xdc]
+                if {{[file exists $xdc_file]}} {{
+                    add_files -fileset constrs_1 $xdc_file
+                }}
+                set_property top $top_module [current_fileset]
+            }} else {{
+                open_project $project_dir/$project_name.xpr
+            }}
 
             # Run synthesis
             synth_design -top $top_module

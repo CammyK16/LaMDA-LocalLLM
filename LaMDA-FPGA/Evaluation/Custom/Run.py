@@ -405,7 +405,7 @@ def parse_arguments():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
     
-    parser.add_argument("--model", type=str, default="gpt-4o",
+    parser.add_argument("--model", type=str, default=os.getenv("LLM_MODEL", "gpt-4o"),
                        help="LLM model name (e.g., gpt-4o, gemini-2.0-flash-exp)")
     parser.add_argument("--max_tokens", type=int, default=3000,
                        help="Maximum tokens for LLM generation")

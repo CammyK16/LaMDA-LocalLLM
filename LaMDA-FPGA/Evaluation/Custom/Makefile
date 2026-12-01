@@ -9,7 +9,7 @@ CUSTOM_EVAL_ROOT ?= $(ROOT_DIR)/Evaluation/Custom
 OUTPUTS_DIR ?= $(CUSTOM_EVAL_ROOT)/Outputs
 
 # Default model to use
-MODEL ?= gpt-4o
+MODEL ?= $(if $(LLM_MODEL),$(LLM_MODEL),gpt-4o)
 
 .PHONY: run_custom clean_outputs organize_outputs help
 

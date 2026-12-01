@@ -12,7 +12,11 @@ ANALYSIS_DIR ?= $(RESBENCH_ROOT)/Analysis
 ID_START ?= 1
 ID_END ?= 56
 ITER ?= 1
-MODEL ?= gpt-4o
+MODEL ?= $(if $(LLM_MODEL),$(LLM_MODEL),gpt-4o)
+MAX_TOKENS ?= 3000
+TEMPERATURE ?= 1.5
+TOP_P ?= 0.75
+FPGA_PART ?= xc7z020clg400-1
 DATASET_VARIANT ?= constrained
 PREPROCESS_SEED ?=
 
@@ -84,10 +88,10 @@ run_llm_eda_resbench:
 				cd $(ROOT_DIR) && $(PYTHON) -B Evaluation/ResBench/Run.py \
 					--design_id $$exp_id \
 					--model "$(MODEL)" \
-					--max_tokens 3000 \
-					--temperature 1.5 \
-					--top_p 0.75 \
-					--fpga_part "xc7z020clg400-1" \
+					--max_tokens $(MAX_TOKENS) \
+					--temperature $(TEMPERATURE) \
+					--top_p $(TOP_P) \
+					--fpga_part "$(FPGA_PART)" \
 					--dataset_variant "$(DATASET_VARIANT)" \
 					--output_json "exp_$(MODEL)_$(DATASET_VARIANT)_$${timestamp}.json" \
 					--verbose; \

@@ -17,11 +17,13 @@ LaMDA-FPGA addresses the challenge of FPGA design automation by combining the na
 5. **Analyzes** results and provides optimization recommendations
 6. **Benchmarks** LLM performance across diverse hardware design categories
 
-The tool supports multiple LLM providers (OpenAI GPT models, Google Gemini, and OpenRouter including DeepSeek models) and provides comprehensive metrics for both LLM performance and FPGA resource utilization.
+The tool supports multiple cloud LLM providers (OpenAI GPT models, Google Gemini, and OpenRouter including DeepSeek models) as well as local LLMs via Ollama, and provides comprehensive metrics for both LLM performance and FPGA resource utilization.
 
 LLM outputs are normalized by the Python extractor, which strips Markdown fences and applies compatibility fallbacks for minor formatting differences to reduce model-specific breakage.
 
-For benchmark evaluation using the ResBench dataset, see [Evaluation/ResBench/README.md](Evaluation/ResBench/README.md).
+- For **local Ollama setup**, see [LOCALLLM.md](LOCALLLM.md).
+- For **all CLI arguments, environment variables, and defaults**, see [CONFIGURATION.md](CONFIGURATION.md).
+- For **ResBench dataset benchmarking**, see [Evaluation/ResBench/README.md](Evaluation/ResBench/README.md).
 
 ---
 
@@ -57,23 +59,24 @@ pip install -r requirements.txt
 Create a `.env` file or export variables:
 
 ```bash
-# LLM API Keys (set at least one)
+# LLM API Keys (set at least one for cloud providers)
 export OPENAI_API_KEY="your-openai-api-key-here"
 export GEMINI_API_KEY="your-gemini-api-key-here"
 export OPENROUTER_API_KEY="your-openrouter-api-key-here"
 
-# Optional provider override (openai, gemini, openrouter)
-export LLM_PROVIDER="openrouter"
+# Optional: default provider and model (used by all FPGA entry points)
+export LLM_PROVIDER="openai"
+export LLM_MODEL="gpt-4o"
 
 # Optional OpenRouter endpoint override
 export LLM_BASE_URL="https://openrouter.ai/api/v1"
 
-# Optional: any non-gpt/o-/gemini-* model name will route to OpenRouter when OPENROUTER_API_KEY is set
-# Example: MODEL=llama-4-maverick
-
 # Vivado Installation Path (Example)
 export VIVADO_PATH="/opt/Xilinx/Vivado/2024.1/bin/vivado"
+export XILINXD_LICENSE_FILE="$HOME/.Xilinx/Xilinx.lic"
 ```
+
+> Using a local Ollama server instead of cloud APIs? Follow [LOCALLLM.md](LOCALLLM.md).
 
 ### Step 4: Verify Installation
 
@@ -102,8 +105,9 @@ Located at the project root. Environment setup (venv creation and dependency ins
 
 | Target | Description | Usage |
 |--------|-------------|-------|
-| `check_env` | Verify VIVADO_PATH and that at least one API key is set (OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY) | `make check_env` |
-| `freeze_deps` | Save current dependencies to requirements.txt | `make freeze_deps` |
+| `check_env` | Verify `VIVADO_PATH`, provider config, and API keys | `make check_env` |
+| `list_ollama_models` | List models installed on the Ollama server | `make list_ollama_models` |
+| `freeze_deps` | Save current dependencies to `requirements.txt` | `make freeze_deps` |
 | `clean_env` | Remove virtual environment | `make clean_env` |
 | `help_root` | Display help message | `make help_root` |
 
@@ -153,21 +157,24 @@ make MODEL=gemini-2.0-flash-exp run_test
 # Run with DeepSeek via OpenRouter
 make MODEL=deepseek/deepseek-chat run_test
 
-# Run with custom parameters
-make MODEL=gpt-4o MAX_TOKENS=4000 TEMPERATURE=0.7 TOP_P=0.9 run_test
+# Run with custom parameters and stage debug logging
+make MODEL=gpt-4o MAX_TOKENS=4000 TEMPERATURE=0.7 TOP_P=0.9 DEBUG=1 run_test
 
-# Enable verbose output
+# Enable verbose console output
 make MODEL=gpt-4o VERBOSE=1 run_test
 ```
 
+Each run always writes a brief summary and final `.v` design file to `Tests/output/`. When `DEBUG=1` (or `LAMDA_DEBUG=1`), full per-stage LLM, checker, and Vivado artifacts are saved under `Tests/debug/01_design_generation/` … `09_recommendations/`.
+
 #### Parameters:
 
-- `MODEL` - LLM model name (default: `gpt-4o`)
-- `MAX_TOKENS` - Maximum tokens for generation (default: `3000`)
+- `MODEL` - LLM model name (default: `LLM_MODEL`, otherwise `gpt-4o`)
+- `MAX_TOKENS` - Maximum tokens for generation (default: `30000`)
 - `TEMPERATURE` - Sampling temperature (default: `1.0`)
 - `TOP_P` - Top-p sampling parameter (default: `1.0`)
 - `FPGA_PART` - Target FPGA part number (default: `xc7z020clg400-1`)
 - `VERBOSE` - Enable verbose logging (`0`/`1`, default: `0`)
+- `DEBUG` - Enable numbered stage debug logging in `Tests/debug` (`0`/`1` or path, default: `LAMDA_DEBUG`)
 
 ---
 
