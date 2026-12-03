@@ -84,6 +84,9 @@ This reads `Dataset/Original/problems.json` and writes:
   "ID": 1,
   "module": "parity_8bit",
   "llm_model": "gpt-4o",
+  "Generation": "PASS",
+  "prompt_mode": "template",
+  "prompt_template_version": "design_v1",
   "token_count": 1247,
   "llm_time [s]": 3.42,
   "eda_time [s]": 47.15,
@@ -127,6 +130,7 @@ This reads `Dataset/Original/problems.json` and writes:
 - `ID_END` - Ending design ID (default: `56`)
 - `ITER` - Number of iterations per design (default: `1`)
 - `DATASET_VARIANT` - `constrained` or `noconstraints` (default: `constrained`)
+- `USE_PROMPT_TEMPLATES` - `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off`; defaults to `LAMDA_USE_PROMPT_TEMPLATES`, then enabled
 - `PREPROCESS_SEED` - Integer seed for deterministic preprocessing (optional)
 - `JSON_FILE` - JSON results filename (default: `exp_results.json`)
 - `INPUT_CSV` - Input CSV filename (default: `full_results.csv`)
@@ -149,6 +153,12 @@ make MODEL=gpt-4o run_llm_eda_resbench
 # Evaluate using prompts without embedded constraints
 make MODEL=gpt-4o DATASET_VARIANT=noconstraints run_llm_eda_resbench
 
+# Evaluate the first eight designs with the versioned RTL template (default)
+make MODEL=qwen3.6:35b-a3b ID_START=1 ID_END=8 ITER=1 run_llm_eda_resbench
+
+# Run the same range with the legacy inline prompt as a baseline
+make MODEL=qwen3.6:35b-a3b USE_PROMPT_TEMPLATES=0 ID_START=1 ID_END=8 run_llm_eda_resbench
+
 # Evaluate a subset with multiple iterations (for statistical significance)
 make MODEL=gpt-4o ID_START=1 ID_END=10 ITER=5 run_llm_eda_resbench
 
@@ -160,6 +170,22 @@ make JSON_FILE=exp_gpt-4o_20260318_120000.json generate_csv
 
 # Reorganize results into proper directory structure
 make JSON_FILE=exp_gpt-4o_20260318_120000.json reorganize_results
+```
+
+### RTL prompt template
+
+ResBench uses one versioned RTL-generation prompt at `Evaluation/ResBench/templates/design_v1.txt`; the dataset supplies each problem's module name, full specification, and module header. The exported reference testbench and XDC remain separate Vivado inputs and are not included in the LLM prompt. Each JSON result records `prompt_mode` and `prompt_template_version` (`design_v1` in template mode; `null` for the legacy prompt).
+
+The toggle can be set for a shell session with `LAMDA_USE_PROMPT_TEMPLATES=0` or overridden per run with `USE_PROMPT_TEMPLATES=0/1` in Make. Direct runner invocations accept mutually exclusive `--no-prompt-templates` and `--use-prompt-templates` flags; an explicit CLI flag takes precedence over the environment variable.
+
+```bash
+# Direct runner: use legacy prompt
+LAMDA_USE_PROMPT_TEMPLATES=0 python -B Run.py \
+  --design_id 1 --model qwen3.6:35b-a3b
+
+# Direct runner: explicitly re-enable the template
+python -B Run.py \
+  --design_id 1 --model qwen3.6:35b-a3b --use-prompt-templates
 ```
 
 ### Complete Workflow

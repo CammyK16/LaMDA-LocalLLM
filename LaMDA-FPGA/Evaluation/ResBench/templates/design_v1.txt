@@ -1,0 +1,27 @@
+Generate the RTL implementation for the ResBench task below.
+
+Target FPGA part: {{fpga_part}}
+
+The task data is authoritative and is reproduced without modification:
+----- BEGIN RESBENCH TASK DATA -----
+{{task_context}}
+----- END RESBENCH TASK DATA -----
+
+Requirements:
+- Implement the behavior in the complete Problem description, including every numeric resource or timing objective.
+- Treat the module identifier and Module header in the task data as authoritative. Preserve the exact top-level module name, ports, directions, widths, signedness, and parameters. Do not add, remove, or rename interface signals.
+- The design name in your response must be exactly the identifier from the task data's `module:` field. The RTL must declare that same module name exactly once.
+- Produce one self-contained, synthesizable Verilog module. Use constructs supported by the existing Vivado Verilog flow. Do not include a testbench, file I/O, simulation delays, or simulation-only behavior.
+- Respect the target FPGA part, but do not invent pins, clocks, resets, or device-specific primitives that the task does not specify.
+- Preserve functional correctness; do not sacrifice required behavior to pursue resource or timing objectives.
+
+Return only the two sections below, in this order. The marker lines are immutable literal delimiters: copy each marker exactly as shown, on a line by itself. Do not replace, paraphrase, omit, or add text to any marker.
+
+// Start Design name
+<exact identifier from the module: field>
+// End Design name
+// Start Verilog Design
+<complete synthesizable Verilog module>
+// End Verilog Design
+
+Do not include Markdown fences, explanations, or any content outside those two marked sections.

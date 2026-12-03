@@ -1,0 +1,28 @@
+Task: produce the XDC clock constraint for the supplied design, specification, and target.
+
+Requirements:
+- Constrain only clocks explicitly specified by the user. Use the exact clock port name and period/frequency given in the specification.
+- Do not guess package pins, I/O standards, clocks, or timing exceptions.
+- If no clock or clock constraint is specified, return an empty section between the markers.
+- Use valid Vivado XDC syntax and no comments.
+
+Return only the XDC content between these markers, with no Markdown fences or prose:
+// Start Constraints
+<clock constraint, or empty>
+// End Constraints
+
+<DESIGN NAME>
+{{design_name}}
+</DESIGN NAME>
+
+<ORIGINAL SPECIFICATION>
+{{problem_spec}}
+</ORIGINAL SPECIFICATION>
+
+<DUT RTL>
+{{design_content}}
+</DUT RTL>
+
+<TARGET FPGA PART>
+{{fpga_part}}
+</TARGET FPGA PART>

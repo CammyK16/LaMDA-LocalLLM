@@ -19,6 +19,18 @@ TOP_P ?= 0.75
 FPGA_PART ?= xc7z020clg400-1
 DATASET_VARIANT ?= constrained
 PREPROCESS_SEED ?=
+USE_PROMPT_TEMPLATES ?= $(if $(LAMDA_USE_PROMPT_TEMPLATES),$(LAMDA_USE_PROMPT_TEMPLATES),1)
+
+VALID_PROMPT_TEMPLATE_VALUES := 1 0 true false yes no on off True False Yes No On Off TRUE FALSE YES NO ON OFF
+PROMPT_TEMPLATE_TRUE_VALUES := 1 true yes on True Yes On TRUE YES ON
+ifneq ($(filter $(USE_PROMPT_TEMPLATES),$(VALID_PROMPT_TEMPLATE_VALUES)),$(USE_PROMPT_TEMPLATES))
+$(error USE_PROMPT_TEMPLATES must be one of: 1, 0, true, false, yes, no, on, off)
+endif
+ifneq ($(filter $(USE_PROMPT_TEMPLATES),$(PROMPT_TEMPLATE_TRUE_VALUES)),)
+PROMPT_TEMPLATE_FLAG := --use-prompt-templates
+else
+PROMPT_TEMPLATE_FLAG := --no-prompt-templates
+endif
 
 # CSV processing parameters
 JSON_FILE ?= exp_results.json
@@ -78,8 +90,10 @@ run_llm_eda_resbench:
 	@echo "Design IDs: $(ID_START) to $(ID_END)"
 	@echo "Iterations per design: $(ITER)"
 	@echo "Dataset Variant: $(DATASET_VARIANT)"
+	@echo "Prompt templates: $(USE_PROMPT_TEMPLATES)"
 	@echo "============================================================"
 	@( \
+		set -e; \
 		timestamp=$$(date +"%Y%m%d_%H%M%S"); \
 		for exp_id in $(shell seq $(ID_START) $(ID_END)); do \
 			for iter in $(shell seq 1 $(ITER)); do \
@@ -93,6 +107,7 @@ run_llm_eda_resbench:
 					--top_p $(TOP_P) \
 					--fpga_part "$(FPGA_PART)" \
 					--dataset_variant "$(DATASET_VARIANT)" \
+					$(PROMPT_TEMPLATE_FLAG) \
 					--output_json "exp_$(MODEL)_$(DATASET_VARIANT)_$${timestamp}.json" \
 					--verbose; \
 				rm -rf $(ROOT_DIR)/Evaluation/ResBench/Outputs/; \
@@ -205,6 +220,7 @@ help:
 	@echo "  ID_END       - Ending design ID (default: 56)"
 	@echo "  ITER         - Number of iterations per design (default: 1)"
 	@echo "  DATASET_VARIANT - constrained|noconstraints (default: constrained)"
+	@echo "  USE_PROMPT_TEMPLATES - 1/true/yes/on or 0/false/no/off (default: LAMDA_USE_PROMPT_TEMPLATES or 1)"
 	@echo "  PREPROCESS_SEED - Integer seed for deterministic preprocessing (optional)"
 	@echo "  JSON_FILE    - Input JSON file name (default: exp_results.json)"
 	@echo "  INPUT_CSV    - Input CSV file name (default: full_results.csv)"
@@ -217,6 +233,7 @@ help:
 	@echo "  make preprocess_dataset_noconstraints"
 	@echo "  make MODEL=gpt-4o run_llm_eda_resbench"
 	@echo "  make MODEL=gpt-4o DATASET_VARIANT=noconstraints run_llm_eda_resbench"
+	@echo "  make MODEL=qwen3.6:35b-a3b USE_PROMPT_TEMPLATES=0 ID_START=1 ID_END=8 run_llm_eda_resbench"
 	@echo "  make MODEL=gemini-2.0-flash-exp ID_START=1 ID_END=10 ITER=5 run_llm_eda_resbench"
 	@echo "  make JSON_FILE=exp_gpt-4o_20260318.json generate_csv"
 	@echo "  make JSON_FILE=exp_gpt-4o_20260318.json reorganize_results"

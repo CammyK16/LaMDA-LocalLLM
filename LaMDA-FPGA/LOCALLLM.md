@@ -81,9 +81,12 @@ make -C Evaluation/Custom MODEL=qwen3.6:35b-a3b run_custom
 make -C Evaluation/ResBench MODEL=qwen3.6:35b-a3b ID_START=1 ID_END=1 run_llm_eda_resbench
 ```
 
+The `Tests` pipeline uses its stage-specific prompt templates by default. To compare with the legacy inline prompts, set `LAMDA_USE_PROMPT_TEMPLATES=0` or pass `USE_PROMPT_TEMPLATES=0` to its Makefile. The direct `Tests/Run_Test.py` runner accepts `--no-prompt-templates`; `--use-prompt-templates` explicitly enables them and overrides the environment setting.
+
 ### Direct Python execution
 ```bash
 python -B Tests/Run_Test.py --model qwen3.6:35b-a3b
+python -B Tests/Run_Test.py --model qwen3.6:35b-a3b --no-prompt-templates
 python -B Evaluation/Custom/Run.py --model qwen3.6:35b-a3b
 python -B Evaluation/ResBench/Run.py --design_id 1 --model qwen3.6:35b-a3b
 ```

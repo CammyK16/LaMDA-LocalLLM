@@ -14,6 +14,17 @@ TOP_P ?= 1.0
 FPGA_PART ?= xc7z020clg400-1
 VERBOSE ?= 0
 DEBUG ?= $(LAMDA_DEBUG)
+USE_PROMPT_TEMPLATES ?= $(if $(LAMDA_USE_PROMPT_TEMPLATES),$(LAMDA_USE_PROMPT_TEMPLATES),1)
+
+PROMPT_TEMPLATES_VALUE := $(filter 1 true TRUE yes YES on ON 0 false FALSE no NO off OFF,$(strip $(USE_PROMPT_TEMPLATES)))
+ifneq ($(PROMPT_TEMPLATES_VALUE),$(strip $(USE_PROMPT_TEMPLATES)))
+$(error USE_PROMPT_TEMPLATES must be one of 1, 0, true, false, yes, no, on, off)
+endif
+ifneq ($(words $(PROMPT_TEMPLATES_VALUE)),1)
+$(error USE_PROMPT_TEMPLATES must be one of 1, 0, true, false, yes, no, on, off)
+endif
+PROMPT_TEMPLATES_ENABLED := $(filter 1 true TRUE yes YES on ON,$(PROMPT_TEMPLATES_VALUE))
+PROMPT_TEMPLATES_FLAG = $(if $(PROMPT_TEMPLATES_ENABLED),--use-prompt-templates,--no-prompt-templates)
 
 .PHONY: run_test help
 
@@ -32,6 +43,7 @@ run_test:
 			--temperature $(TEMPERATURE) \
 			--top_p $(TOP_P) \
 			--fpga_part "$(FPGA_PART)" \
+			$(PROMPT_TEMPLATES_FLAG) \
 			$(if $(filter 1 true TRUE yes YES,$(VERBOSE)),--verbose,) \
 			$(if $(filter 0 false FALSE no NO,$(DEBUG)),--no-debug,$(if $(filter 1 true TRUE yes YES,$(DEBUG)),--debug,$(if $(strip $(DEBUG)),--debug "$(DEBUG)",))) \
 	)
@@ -57,10 +69,12 @@ help:
 	@echo "  FPGA_PART    - Target FPGA part (default: xc7z020clg400-1)"
 	@echo "  VERBOSE      - Verbose mode for runner (0/1, default: 0)"
 	@echo "  DEBUG        - Stage debug logging in Tests/debug (0/1 or path, default: LAMDA_DEBUG)"
+	@echo "  USE_PROMPT_TEMPLATES - Use stage prompt files (0/1, default: LAMDA_USE_PROMPT_TEMPLATES or 1)"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make run_test"
 	@echo "  make MODEL=gemini-2.5-pro run_test"
 	@echo "  make VERBOSE=1 run_test"
+	@echo "  make USE_PROMPT_TEMPLATES=0 run_test"
 	@echo "  make MODEL=gpt-4o MAX_TOKENS=4000 TEMPERATURE=0.7 TOP_P=0.95 run_test"
 	@echo "============================================================"

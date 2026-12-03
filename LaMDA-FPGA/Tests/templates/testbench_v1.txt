@@ -1,0 +1,32 @@
+Task: write a finite Verilog testbench for the supplied design. Use the complete design RTL and original specification below; do not change the DUT interface or assume behavior not specified.
+
+Requirements:
+- Use `timescale 1ns/1ps and name the top module {{design_name}}_tb with an empty port list.
+- Use Verilog-2001 only; the runner compiles `.v` as Verilog, not SystemVerilog. Use `reg` for procedurally driven testbench signals and `wire` for DUT outputs. Do not use SystemVerilog-only types such as `logic` or `string`.
+- Instantiate the DUT with its exact module and port names. Declare every variable, expected value, and loop counter at module scope before procedural blocks; do not declare variables inside `initial`, `always`, or nested blocks. Use `integer i; for (i = 0; ...)`, not `for (int i = 0; ...)`.
+- Use valid sized literals: for a 1-bit signal use `1'b0` or `1'b1`, never `0'b...`. Compute expected values with declared, correctly sized variables; derive carry outputs from the widened result, not by assigning the whole sum to the carry bit. Use standard Verilog operators such as `+`; do not invent system functions such as `$add` or `$hex` (use `%h` in a format string).
+- For each vector, calculate expected outputs independently from the specification and compare them directly with the DUT outputs after the required settling time. Use case inequality (`!==`) so unknown values count as failures. Track actual comparison results; never treat a correct row count as proof that outputs passed.
+- If a clock is required, run it only during the finite stimulus sequence and stop it at the end; do not use an endless clock process.
+- Create `logic_sim.txt` and write one whitespace-separated row per test vector: input values in DUT port order followed by observed output values in DUT port order. Write values as hexadecimal with no header.
+- Treat `logic_sim.txt` as an output log only. Do not reopen, parse, or count its lines inside the Verilog testbench as a substitute for checking the DUT; perform checks against expected values directly in the stimulus.
+- For file output, use only Verilog system tasks: `$fopen`, `$fdisplay` or `$fwrite`, and `$fclose`. Save the `$fopen` result in the integer file descriptor, open the log once, and pass that descriptor to `$fdisplay`/`$fclose`. Use `$fdisplay` to write one complete row followed by a newline. Do not use C-style file I/O or invent system-task names; `$fprintf` is not a Verilog system task and must not appear in the generated testbench.
+- Keep each stimulus value within its input's width and signedness, and use explicitly sized literals. For example, a 4-bit unsigned input accepts 0–15; do not drive 20 (`5'h14`) into it. Test boundary behavior using valid input values and check all specified output bits.
+- Close the file, stop after the final vector, and do not generate a VCD.
+- On any mismatch or unknown output, report failure and do not print the success text. Print the exact text `All tests passed` only if every actual output comparison succeeded; never print it based only on the number of vectors or log lines.
+
+Return only the testbench between these markers, with no Markdown fences or prose:
+// Start Verilog Testbench
+<complete finite testbench>
+// End Verilog Testbench
+
+<DESIGN NAME>
+{{design_name}}
+</DESIGN NAME>
+
+<ORIGINAL SPECIFICATION>
+{{problem_spec}}
+</ORIGINAL SPECIFICATION>
+
+<DUT RTL>
+{{design_content}}
+</DUT RTL>

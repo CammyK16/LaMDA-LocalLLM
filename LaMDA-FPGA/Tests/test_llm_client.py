@@ -168,7 +168,10 @@ def test_resolve_debug_dir_and_pipeline_logger(tmp_path, monkeypatch):
 
     logger = PipelineLogger(str(base), debug_dir=str(base / "debug"), model="test-model")
     logger.record_stage("01_design_generation", "PASSED")
+    logger.record_stage_duration("01_design_generation", 1.0)
+    logger.record_llm_attempt("01_design_generation", 0.5, 50)
     logger.record_stage("05_simulation", "FAILED")
+    logger.record_stage_duration("05_simulation", 2.0)
     logger.log_llm("01_design_generation", 1, "prompt", "response")
     logger.write_summary(design_name="adder", design_file=str(design_file))
 
@@ -176,6 +179,9 @@ def test_resolve_debug_dir_and_pipeline_logger(tmp_path, monkeypatch):
     summary = (base / "output" / "summary.txt").read_text(encoding="utf-8")
     assert "01_design_generation: PASSED" in summary
     assert "05_simulation: FAILED" in summary
+    assert "Total Pipeline Time:" in summary
+    assert "total=1.00s | attempts=1 | llm_time=0.50s | tokens=50 | tokens/s=100.00" in summary
+    assert "total=2.00s | attempts=0" in summary
     assert (base / "output" / "adder.v").is_file()
     assert (base / "debug" / "01_design_generation" / "attempt_1_prompt.txt").is_file()
     assert (base / "debug" / "01_design_generation" / "attempt_1_response.txt").is_file()

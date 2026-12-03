@@ -4,10 +4,10 @@ Orchestrates the complete LaMDA-FPGA workflow for FPGA design generation and eva
 """
 
 import os
+import re
 import sys
 import time
 import argparse
-import tempfile
 
 # Add parent directories to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -20,9 +20,8 @@ from utils import (
     SYSTEM_PROMPT,
     DESIGN_PROMPT,
     create_outputs_folder,
-    extract_script,
-    extract_design_info,
-    check_simulation_passed
+    check_simulation_passed,
+    render_prompt_template,
 )
 
 
@@ -41,6 +40,98 @@ DATASET_FILES = {
     "constrained": "problems_preprocessed.json",
     "noconstraints": "problems_preprocessed_noconstraints.json",
 }
+PROMPT_TEMPLATE_DIR = os.path.join(RESBENCH_DIR, "templates")
+PROMPT_TEMPLATE_NAME = "design_v1.txt"
+PROMPT_TEMPLATE_VERSION = "design_v1"
+PROMPT_TEMPLATE_FIELDS = {"task_context", "fpga_part"}
+PROMPT_MARKERS = (
+    "// Start Design name",
+    "// End Design name",
+    "// Start Verilog Design",
+    "// End Verilog Design",
+)
+
+
+def _parse_prompt_templates_toggle(value, source):
+    normalized = str(value).strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(
+        f"{source} must be one of: 1, 0, true, false, yes, no, on, off."
+    )
+
+
+def _extract_expected_module(task_context):
+    matches = re.findall(
+        r"(?m)^module:\s*([A-Za-z_][A-Za-z0-9_$]*)\s*$", task_context
+    )
+    if len(matches) != 1:
+        raise ValueError(
+            "ResBench task context must contain exactly one valid `module:` field."
+        )
+    return matches[0]
+
+
+def _validate_and_extract_response(content, expected_module):
+    if not isinstance(content, str):
+        raise ValueError("RTL design response must be text.")
+
+    lines = content.splitlines()
+    marker_positions = {}
+    for marker in PROMPT_MARKERS:
+        positions = [index for index, line in enumerate(lines) if line == marker]
+        if len(positions) != 1:
+            raise ValueError(
+                f"RTL design response must contain the exact marker line "
+                f"{marker!r} exactly once."
+            )
+        marker_positions[marker] = positions[0]
+
+    ordered_positions = [marker_positions[marker] for marker in PROMPT_MARKERS]
+    if ordered_positions != sorted(ordered_positions):
+        raise ValueError("RTL design response markers are out of order.")
+
+    name_lines = [
+        line.strip()
+        for line in lines[
+            marker_positions["// Start Design name"] + 1:
+            marker_positions["// End Design name"]
+        ]
+        if line.strip()
+    ]
+    if len(name_lines) != 1 or name_lines[0] != expected_module:
+        received_name = "\n".join(name_lines) if name_lines else "<empty>"
+        raise ValueError(
+            f"Generated design name must exactly match dataset module "
+            f"{expected_module!r}; received {received_name!r}."
+        )
+
+    rtl_lines = lines[
+        marker_positions["// Start Verilog Design"] + 1:
+        marker_positions["// End Verilog Design"]
+    ]
+    if rtl_lines and rtl_lines[0].strip().startswith("```"):
+        rtl_lines = rtl_lines[1:]
+    if rtl_lines and rtl_lines[-1].strip().startswith("```"):
+        rtl_lines = rtl_lines[:-1]
+    rtl = "\n".join(rtl_lines).strip()
+
+    source_without_comments = re.sub(r"/\*.*?\*/", "", rtl, flags=re.DOTALL)
+    source_without_comments = re.sub(
+        r"(?m)//.*?$", "", source_without_comments
+    )
+    declared_modules = re.findall(
+        r"(?m)^\s*module\s+(?:automatic\s+)?([A-Za-z_][A-Za-z0-9_$]*)\b",
+        source_without_comments,
+    )
+    if declared_modules != [expected_module]:
+        raise ValueError(
+            f"RTL must declare exactly one module named {expected_module}; "
+            f"found: {', '.join(declared_modules) or 'none'}."
+        )
+    return expected_module, rtl
 
 
 def create_output_directories():
@@ -66,6 +157,8 @@ class ResBenchPipeline:
         self.total_llm_time = 0.0
         self.pipeline_error = None
         self.pipeline_error_stage = None
+        self.generation_passed = False
+        self.generated_design_path = None
         self.dataset_path = self._resolve_dataset_path()
 
     def _resolve_dataset_path(self):
@@ -96,7 +189,18 @@ class ResBenchPipeline:
             
             if self.args.verbose:
                 print("\n=== Generating Verilog Design ===")
-            self._generate_design(prompt_file)
+            try:
+                self._generate_design(prompt_file)
+            except Exception as e:
+                self.pipeline_error_stage = "generation"
+                self.pipeline_error = str(e)
+                print(f"Generation stage failed with error: {e}")
+                self._log_results(
+                    sim_passed=False,
+                    eda_time=0.0,
+                    pipeline_error=self.pipeline_error,
+                )
+                return 0
 
             sim_passed = False
             eda_start_time = time.time()
@@ -158,10 +262,11 @@ class ResBenchPipeline:
     
     def _generate_design(self, prompt_file):
         """Generate Verilog design from dataset prompt."""
-        with open(prompt_file, 'r') as f:
-            prompt_content = f.read()
-        
-        full_prompt = f"{prompt_content}\n\n{DESIGN_PROMPT}"
+        with open(prompt_file, "r", encoding="utf-8") as prompt_file_handle:
+            prompt_content = prompt_file_handle.read()
+
+        expected_module = _extract_expected_module(prompt_content)
+        full_prompt = self._build_design_prompt(prompt_content)
         start_time = time.time()
         content, tokens = self.llm_client.generate_content(
             prompt=full_prompt,
@@ -174,20 +279,35 @@ class ResBenchPipeline:
         
         self.total_tokens += tokens
         self.total_llm_time += exec_time
-        
-        with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.txt') as tmp:
-            tmp.write(content)
-            tmp_path = tmp.name
-        
-        try:
-            self.design_name = extract_design_info(tmp_path)
-            design_file = os.path.join(DESIGN_FILES_DIR, f"{self.design_name}.v")
-            extract_script(tmp_path, design_file, "// Start Verilog Design\n", "\n// End Verilog Design", verbose=False)
-        finally:
-            os.unlink(tmp_path)
-        
+
+        self.design_name, rtl = _validate_and_extract_response(
+            content, expected_module
+        )
+        self.generated_design_path = os.path.join(
+            DESIGN_FILES_DIR, f"{self.design_name}.v"
+        )
+        with open(self.generated_design_path, "w", encoding="utf-8") as design_file:
+            design_file.write(rtl)
+        self.generation_passed = True
+
         if self.args.verbose:
             print(f"Design '{self.design_name}' generated ({tokens} tokens, {exec_time:.2f}s)")
+
+    def _build_design_prompt(self, task_context):
+        """Build the single user prompt for the selected ResBench prompt mode."""
+        if self.args.use_prompt_templates:
+            template_path = os.path.join(
+                PROMPT_TEMPLATE_DIR, PROMPT_TEMPLATE_NAME
+            )
+            return render_prompt_template(
+                template_path,
+                {
+                    "task_context": task_context,
+                    "fpga_part": self.args.fpga_part,
+                },
+                PROMPT_TEMPLATE_FIELDS,
+            )
+        return f"{task_context}\n\n{DESIGN_PROMPT}"
     
     def _run_simulation(self):
         """Run Vivado simulation."""
@@ -230,28 +350,35 @@ class ResBenchPipeline:
     
     def _log_results(self, sim_passed, eda_time, pipeline_error=None):
         """Log experimental results."""
-        power_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "power_report.txt")
-        utilization_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "utilization_report.txt")
-        timing_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "timing_report.txt")
-        simulation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_sim.log")
-        synthesis_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_synth.log")
-        implementation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_impl.log")
-        verilog_path = os.path.join(DESIGN_FILES_DIR, f"{self.design_name}.v")
+        if self.generation_passed:
+            power_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "power_report.txt")
+            utilization_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "utilization_report.txt")
+            timing_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "timing_report.txt")
+            simulation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_sim.log")
+            synthesis_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_synth.log")
+            implementation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_impl.log")
+        else:
+            power_report = utilization_report = timing_report = None
+            simulation_log = synthesis_log = implementation_log = None
         
-        if not os.path.exists(power_report):
+        if power_report and not os.path.exists(power_report):
             power_report = None
-        if not os.path.exists(utilization_report):
+        if utilization_report and not os.path.exists(utilization_report):
             utilization_report = None
-        if not os.path.exists(timing_report):
+        if timing_report and not os.path.exists(timing_report):
             timing_report = None
-        if not os.path.exists(simulation_log):
+        if simulation_log and not os.path.exists(simulation_log):
             simulation_log = None
-        if not os.path.exists(synthesis_log):
+        if synthesis_log and not os.path.exists(synthesis_log):
             synthesis_log = None
-        if not os.path.exists(implementation_log):
+        if implementation_log and not os.path.exists(implementation_log):
             implementation_log = None
         
         output_json = os.path.join(ANALYSIS_DIR, self.args.output_json)
+        prompt_mode = "template" if self.args.use_prompt_templates else "legacy"
+        prompt_template_version = (
+            PROMPT_TEMPLATE_VERSION if self.args.use_prompt_templates else None
+        )
         
         module_info = log_results(
             llm_model=self.args.model,
@@ -269,7 +396,13 @@ class ResBenchPipeline:
             implementation_log_path=implementation_log,
             sim_passed=sim_passed,
             simulation_error=pipeline_error,
-            verilog_path=verilog_path
+            verilog_path=(
+                self.generated_design_path if self.generation_passed else None
+            ),
+            prompt_mode=prompt_mode,
+            prompt_template_version=prompt_template_version,
+            generation_passed=self.generation_passed,
+            pipeline_error_stage=self.pipeline_error_stage,
         )
 
         self._print_result_summary(module_info, output_json)
@@ -286,6 +419,9 @@ class ResBenchPipeline:
             "ID",
             "module",
             "llm_model",
+            "Generation",
+            "prompt_mode",
+            "prompt_template_version",
             "token_count",
             "llm_time [s]",
             "eda_time [s]",
@@ -345,8 +481,31 @@ def parse_arguments():
     )
     parser.add_argument("--verbose", action="store_true",
                        help="Enable verbose logging")
-    
-    return parser.parse_args()
+    template_group = parser.add_mutually_exclusive_group()
+    template_group.add_argument(
+        "--use-prompt-templates",
+        dest="use_prompt_templates",
+        action="store_true",
+        help="Use Evaluation/ResBench/templates/design_v1.txt.",
+    )
+    template_group.add_argument(
+        "--no-prompt-templates",
+        dest="use_prompt_templates",
+        action="store_false",
+        help="Use the legacy inline design prompt as a baseline.",
+    )
+    parser.set_defaults(use_prompt_templates=None)
+
+    args = parser.parse_args()
+    if args.use_prompt_templates is None:
+        try:
+            args.use_prompt_templates = _parse_prompt_templates_toggle(
+                os.getenv("LAMDA_USE_PROMPT_TEMPLATES", "1"),
+                "LAMDA_USE_PROMPT_TEMPLATES",
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+    return args
 
 
 def main():
@@ -360,6 +519,7 @@ def main():
     print(f"Model: {args.model}")
     print(f"FPGA Part: {args.fpga_part}")
     print(f"Dataset Variant: {args.dataset_variant}")
+    print(f"Prompt Mode: {'template' if args.use_prompt_templates else 'legacy'}")
     if args.dataset_file:
         print(f"Dataset File Override: {args.dataset_file}")
     print("=" * 60)

@@ -1,0 +1,16 @@
+Task: summarize measured implementation results and recommend possible optimizations.
+
+Requirements:
+- Treat the report data below as the only evidence. Distinguish reported metrics and warnings from hypotheses or recommendations.
+- Summarize timing/slack, utilization, power, and log status only when those values are present.
+- If a problem is reported (such as negative slack or critical warnings), suggest a specific RTL or constraint improvement. Do not claim a fix is successful until the design is rerun through the relevant EDA stages.
+- Do not invent missing metrics or claim that a target was met without report evidence.
+
+Return concise recommendations only between these markers, with no Markdown fences or extra output:
+// Start Recommendation
+<measured summary and recommendations>
+// End Recommendation
+
+<PARSED IMPLEMENTATION REPORTS AND LOGS>
+{{parsed_reports}}
+</PARSED IMPLEMENTATION REPORTS AND LOGS>

@@ -1,0 +1,32 @@
+Task: write a Python checker function for the supplied design, specification, testbench, and simulation data format.
+
+Requirements:
+- Define exactly one function named {{design_name}}_checker(file, verbose). The first argument is the path or text file object for `logic_sim.txt`; the second controls console reporting.
+- Parse one whitespace-separated row per test vector. Each row has hexadecimal DUT inputs in top-level port order followed by observed DUT outputs in top-level port order; there is no header.
+- Compute expected outputs from the original specification, not from observed DUT outputs. Align expected values with any pipeline latency and handle specified reset/handshake behavior.
+- Handle bit widths, signedness, hexadecimal parsing, overflow, and underflow explicitly.
+- Preserve the current checker contract: if a simulator output contains `X`, replace that digit/value with zero before comparison. Report parse or computation errors and continue where safe; never silently report a passing result when a row could not be checked.
+- Print detailed per-vector results only when `verbose` is true. Do not include imports that are not needed, a `main`, or code that runs at import time.
+- If `file` is a file-like object, read it directly; if it is a path, open it and close only the handle created by the checker.
+- Count mismatches and uncheckable rows as failures. Do not report an overall pass if any row failed or could not be checked.
+
+The delimiter lines below are immutable literal strings. Copy them exactly, including the `//` prefixes; do not replace them with `#` comments, alter their text, or put the design name in them. Put only the function between these exact lines. Return no Markdown fences or prose:
+// Start Python Checker
+<Python checker function>
+// End Python Checker
+
+<DESIGN NAME>
+{{design_name}}
+</DESIGN NAME>
+
+<ORIGINAL SPECIFICATION>
+{{problem_spec}}
+</ORIGINAL SPECIFICATION>
+
+<DUT RTL>
+{{design_content}}
+</DUT RTL>
+
+<TESTBENCH AND LOGGING FORMAT>
+{{testbench_content}}
+</TESTBENCH AND LOGGING FORMAT>

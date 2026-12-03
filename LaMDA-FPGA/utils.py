@@ -4,6 +4,7 @@ Shared functions and constants used across testing and evaluation pipelines.
 """
 
 import os
+import re
 import shutil
 import time
 import tempfile
@@ -31,6 +32,41 @@ DESIGN_PROMPT = \
             // code \
         end \
         ``` "
+
+_PROMPT_PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
+
+
+def render_prompt_template(template_path, values, required_fields=()):
+    """Render a text prompt template, requiring declared fields and supplied values."""
+    template_name = os.path.basename(template_path)
+    with open(template_path, "r", encoding="utf-8") as template_file:
+        template = template_file.read()
+
+    placeholders = set(_PROMPT_PLACEHOLDER.findall(template))
+    absent_fields = set(required_fields) - placeholders
+    if absent_fields:
+        raise ValueError(
+            f"Prompt template {template_name} is missing required fields: "
+            f"{', '.join(sorted(absent_fields))}"
+        )
+
+    missing_values = placeholders - values.keys()
+    if missing_values:
+        raise ValueError(
+            f"Prompt template {template_name} has no values for: "
+            f"{', '.join(sorted(missing_values))}"
+        )
+
+    rendered = _PROMPT_PLACEHOLDER.sub(
+        lambda match: str(values[match.group(1)]), template
+    ).strip()
+    unresolved = set(_PROMPT_PLACEHOLDER.findall(rendered))
+    if unresolved:
+        raise ValueError(
+            f"Prompt template {template_name} has unresolved placeholders: "
+            f"{', '.join(sorted(unresolved))}"
+        )
+    return rendered
 
 
 def create_outputs_folder(*directories):
@@ -244,7 +280,10 @@ class PipelineLogger:
         self.debug_dir = os.path.abspath(debug_dir) if debug_dir else None
         self.model = model
         self.stages = {}
+        self.stage_metrics = {}
         self.started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.started_at_monotonic = time.perf_counter()
+        self.total_time_seconds = None
         if self.debug_dir:
             shutil.rmtree(self.debug_dir, ignore_errors=True)
             os.makedirs(self.debug_dir, exist_ok=True)
@@ -260,6 +299,33 @@ class PipelineLogger:
     def record_stage(self, stage_label, status, detail=None):
         """Record pass/fail/skip status for a pipeline stage."""
         self.stages[stage_label] = (status, detail)
+
+    def record_stage_duration(self, stage_label, elapsed_seconds):
+        """Record wall-clock duration for a pipeline stage."""
+        metrics = self.stage_metrics.setdefault(stage_label, {})
+        metrics["stage_time_seconds"] = elapsed_seconds
+
+    def record_llm_attempt(self, stage_label, elapsed_seconds, token_count):
+        """Accumulate timing and token metrics for one LLM request attempt."""
+        metrics = self.stage_metrics.setdefault(stage_label, {})
+        metrics["llm_attempts"] = metrics.get("llm_attempts", 0) + 1
+        metrics["llm_time_seconds"] = metrics.get("llm_time_seconds", 0.0) + elapsed_seconds
+        metrics["llm_tokens"] = metrics.get("llm_tokens", 0) + token_count
+
+    def _format_stage_metrics(self, stage_label):
+        metrics = self.stage_metrics.get(stage_label, {})
+        stage_time = metrics.get("stage_time_seconds", 0.0)
+        attempts = metrics.get("llm_attempts", 0)
+        parts = [f"total={stage_time:.2f}s", f"attempts={attempts}"]
+
+        if attempts:
+            llm_time = metrics.get("llm_time_seconds", 0.0)
+            tokens = metrics.get("llm_tokens", 0)
+            parts.extend((f"llm_time={llm_time:.2f}s", f"tokens={tokens}"))
+            if llm_time > 0:
+                parts.append(f"tokens/s={tokens / llm_time:.2f}")
+
+        return " | ".join(parts)
 
     def log_llm(self, stage_label, attempt, prompt, content, llm_client=None):
         """Save LLM prompt, response, and reasoning for a stage attempt."""
@@ -295,6 +361,7 @@ class PipelineLogger:
 
     def write_summary(self, design_name=None, design_file=None):
         """Write brief last-run summary and final design file into output/."""
+        self.total_time_seconds = time.perf_counter() - self.started_at_monotonic
         os.makedirs(self.output_dir, exist_ok=True)
         for existing in os.listdir(self.output_dir):
             if existing.endswith(".v"):
@@ -309,12 +376,15 @@ class PipelineLogger:
             f"Model         : {self.model or 'unknown'}",
             f"Design Name   : {design_name or 'N/A'}",
             f"Debug Dir     : {self.debug_dir or 'disabled'}",
+            f"Total Pipeline Time: {self.total_time_seconds:.2f}s",
             "",
             "Stage Results:",
         ]
         for stage, (status, detail) in self.stages.items():
             suffix = f" ({detail})" if detail else ""
-            lines.append(f"  {stage}: {status}{suffix}")
+            lines.append(
+                f"  {stage}: {status}{suffix} | {self._format_stage_metrics(stage)}"
+            )
 
         with open(os.path.join(self.output_dir, "summary.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

@@ -19,6 +19,7 @@ Complete reference for all environment variables, CLI arguments, and Makefile pa
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Valid HTTP/HTTPS URL (`/v1` appended automatically if missing) | Ollama server endpoint. Takes precedence over `LLM_BASE_URL` for Ollama. |
 | `OLLAMA_API_KEY` | `"ollama"` | Any non-empty string | Placeholder or bearer key for Ollama OpenAI-compatible requests. |
 | `OLLAMA_THINK` | `"true"` | `1`, `true`, `yes`, `on` (enables `reasoning_effort="medium"`) or `0`, `false`, `no`, `off` (sets `reasoning_effort="none"`) | Controls reasoning mode for Ollama models. |
+| `LAMDA_USE_PROMPT_TEMPLATES` | `"1"` (enabled) | `1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off` | Enables prompt templates for the `Tests` and ResBench pipelines. The ResBench Make variable and explicit CLI flags override this environment default. |
 
 ### EDA / Vivado Configuration
 
@@ -33,7 +34,7 @@ Complete reference for all environment variables, CLI arguments, and Makefile pa
 |---|---|---|---|
 | `LAMDA_DEBUG` | `"0"` (disabled) | `0`/`false`/`no`/`off` (disabled), `1`/`true`/`yes`/`on` (enabled, writes to `<script_dir>/debug`), or a directory path | Controls numbered stage debug logging (`01_design_generation/` … `09_recommendations/`). Overridable via `--debug` / `--no-debug`. |
 
-> **Internal test-runner variables:** `Tests/Run_Test.py` populates `TEST_MODEL`, `TEST_MAX_TOKENS`, `TEST_TEMPERATURE`, `TEST_TOP_P`, `TEST_FPGA_PART`, and `TEST_VERBOSE` from CLI flags when invoked as a script.
+> **Internal test-runner variables:** `Tests/Run_Test.py` populates `TEST_MODEL`, `TEST_MAX_TOKENS`, `TEST_TEMPERATURE`, `TEST_TOP_P`, `TEST_FPGA_PART`, `TEST_VERBOSE`, and `TEST_USE_PROMPT_TEMPLATES` from CLI flags when invoked as a script.
 
 ---
 
@@ -49,10 +50,11 @@ Complete reference for all environment variables, CLI arguments, and Makefile pa
 | `--top_p` | `1.0` | Float `0.0`–`1.0` | Nucleus sampling `top_p`. |
 | `--fpga_part` | `"xc7z020clg400-1"` | Any valid Vivado FPGA part string | Target FPGA device part. |
 | `--verbose` | `False` | Flag (`store_true`) | Enable verbose Vivado and checker console output. |
+| `--use-prompt-templates` / `--no-prompt-templates` | Enabled unless overridden by `LAMDA_USE_PROMPT_TEMPLATES` | Mutually exclusive flags | Use stage-specific prompt templates in `Tests/templates/` or fall back to the legacy inline prompts. An explicit CLI flag overrides the environment variable. |
 | `--debug [DIR]` | Follows `LAMDA_DEBUG` | Optional path; omitting `DIR` defaults to `Tests/debug` | Enable stage debug logging (overrides `LAMDA_DEBUG`). Mutually exclusive with `--no-debug`. |
 | `--no-debug` | `False` | Flag (`store_true`) | Disable stage debug logging (overrides `LAMDA_DEBUG=1`). Mutually exclusive with `--debug`. |
 
-*(Note: `Tests/output/` is always written at the end of every run with `summary.txt` and the final `<design_name>.v` file.)*
+*(Note: `Tests/output/` is always written at the end of every run with `summary.txt` and the final `<design_name>.v` file. The CLI and summary report total pipeline time, per-stage elapsed time and attempt counts, and LLM tokens/second for generation stages. The OpenAI-compatible streaming path estimates generated-content tokens by counting whitespace-separated words in each chunk; Gemini reports its generated-content token count.)*
 
 ### `Evaluation/Custom/Run.py`
 
@@ -78,6 +80,7 @@ Complete reference for all environment variables, CLI arguments, and Makefile pa
 | `--output_json` | `"exp_results.json"` | File name or path under `Evaluation/ResBench/Analysis/` | Output JSON results file. |
 | `--dataset_variant` | `"constrained"` | `constrained`, `noconstraints` | Selects preprocessed ResBench dataset variant. |
 | `--dataset_file` | `None` | File name (under `Dataset/Preprocessed/`) or absolute path | Explicit preprocessed JSON path (overrides `--dataset_variant`). |
+| `--use-prompt-templates` / `--no-prompt-templates` | Enabled unless overridden by `LAMDA_USE_PROMPT_TEMPLATES` | Mutually exclusive flags | Use `Evaluation/ResBench/templates/design_v1.txt` or the legacy inline prompt. An explicit CLI flag overrides the environment variable. |
 | `--verbose` | `False` | Flag (`store_true`) | Enable verbose output. |
 
 ### `Evaluation/ResBench/Dataset/Preprocessed/ResBenchPreprocessing.py`
@@ -109,6 +112,7 @@ Complete reference for all environment variables, CLI arguments, and Makefile pa
 | `FPGA_PART` | `Tests`, `Custom`, `ResBench` | `xc7z020clg400-1` | Valid Vivado FPGA part |
 | `VERBOSE` | `Tests` | `0` | `0`/`1`, `true`/`false`, `yes`/`no` |
 | `DEBUG` | `Tests` | `$(LAMDA_DEBUG)` | `0`/`1`, `true`/`false`, or directory path |
+| `USE_PROMPT_TEMPLATES` | `Tests`, `ResBench` | `$(LAMDA_USE_PROMPT_TEMPLATES)` or `1` | `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off` |
 | `ID_START` / `ID_END` | `ResBench` | `1` / `56` | Integer `1`–`56` |
 | `ITER` | `ResBench` | `1` | Integer `>= 1` |
 | `DATASET_VARIANT` | `ResBench` | `constrained` | `constrained`, `noconstraints` |

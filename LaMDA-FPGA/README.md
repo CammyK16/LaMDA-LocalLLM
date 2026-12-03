@@ -162,6 +162,12 @@ make MODEL=gpt-4o MAX_TOKENS=4000 TEMPERATURE=0.7 TOP_P=0.9 DEBUG=1 run_test
 
 # Enable verbose console output
 make MODEL=gpt-4o VERBOSE=1 run_test
+
+# Disable the stage-specific prompt templates for a baseline comparison
+make MODEL=gpt-4o USE_PROMPT_TEMPLATES=0 run_test
+
+# Or set the environment variable (default is enabled)
+LAMDA_USE_PROMPT_TEMPLATES=0 make MODEL=gpt-4o run_test
 ```
 
 Each run always writes a brief summary and final `.v` design file to `Tests/output/`. When `DEBUG=1` (or `LAMDA_DEBUG=1`), full per-stage LLM, checker, and Vivado artifacts are saved under `Tests/debug/01_design_generation/` … `09_recommendations/`.
@@ -175,6 +181,9 @@ Each run always writes a brief summary and final `.v` design file to `Tests/outp
 - `FPGA_PART` - Target FPGA part number (default: `xc7z020clg400-1`)
 - `VERBOSE` - Enable verbose logging (`0`/`1`, default: `0`)
 - `DEBUG` - Enable numbered stage debug logging in `Tests/debug` (`0`/`1` or path, default: `LAMDA_DEBUG`)
+- `USE_PROMPT_TEMPLATES` - Use the stage-specific prompt files in `Tests/templates/` (`1`/`0`, default: enabled; environment variable `LAMDA_USE_PROMPT_TEMPLATES`)
+
+The direct runner also accepts `--use-prompt-templates` and `--no-prompt-templates`. An explicit CLI flag overrides `LAMDA_USE_PROMPT_TEMPLATES`. Disabling templates restores the legacy inline prompts; the template files cover RTL, testbench, Python checker, XDC constraints, and recommendations.
 
 ---
 

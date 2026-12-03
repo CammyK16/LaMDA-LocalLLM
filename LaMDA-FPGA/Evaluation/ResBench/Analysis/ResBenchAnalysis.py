@@ -202,7 +202,9 @@ class ResultsLogger:
                     power_report_path=None, utilization_report_path=None,
                     timing_report_path=None, simulation_log_path=None,
                     synthesis_log_path=None, implementation_log_path=None,
-                    sim_passed=False, simulation_error=None, verilog_path=None):
+                    sim_passed=False, simulation_error=None, verilog_path=None,
+                    prompt_mode="legacy", prompt_template_version=None,
+                    generation_passed=True, pipeline_error_stage=None):
         """Log module ID, verification status, and design metrics to JSON."""
         # Load problems.json
         with open(self.problems_json_path, 'r', encoding='utf-8') as f:
@@ -214,6 +216,14 @@ class ResultsLogger:
         
         if not module_info or design_id is None:
             raise ValueError(f"No design found in {self.problems_json_path}.")
+
+        module_info.update({
+            "Generation": "PASS" if generation_passed else "FAIL",
+            "prompt_mode": prompt_mode,
+            "prompt_template_version": prompt_template_version,
+        })
+        if pipeline_error_stage:
+            module_info["pipeline_error_stage"] = pipeline_error_stage
         
         # Process metrics based on simulation result
         if not sim_passed:
@@ -233,6 +243,7 @@ class ResultsLogger:
             synthesis_log_path,
             implementation_log_path,
             simulation_error,
+            pipeline_error_stage,
         )
         
         # Append to existing results
@@ -404,12 +415,16 @@ class ResultsLogger:
             module_info["DelayConstraint"] = "FAIL"
     
     def _add_error_descriptions(self, module_info, sim_passed, simulation_log_path,
-                                synthesis_log_path, implementation_log_path, simulation_error=None):
+                                synthesis_log_path, implementation_log_path,
+                                simulation_error=None, pipeline_error_stage=None):
         """Add error descriptions for failed stages."""
         if not sim_passed:
             verification_errors = []
             if simulation_error:
-                verification_errors.append(f"Simulation stage failed: {simulation_error}")
+                failed_stage = pipeline_error_stage or "simulation"
+                verification_errors.append(
+                    f"{failed_stage.capitalize()} stage failed: {simulation_error}"
+                )
             if simulation_log_path and os.path.exists(simulation_log_path):
                 with open(simulation_log_path, 'r', encoding='utf-8', errors='ignore') as f:
                     content = f.read()
@@ -1084,13 +1099,17 @@ def log_results(llm_model, token_count, llm_time, eda_time, design_id,
                 utilization_report_path=None, timing_report_path=None,
                 simulation_log_path=None, synthesis_log_path=None,
                 implementation_log_path=None, sim_passed=False,
-                simulation_error=None, verilog_path=None):
+                simulation_error=None, verilog_path=None, prompt_mode="legacy",
+                prompt_template_version=None, generation_passed=True,
+                pipeline_error_stage=None):
     """Legacy wrapper for ResultsLogger.log_results."""
     logger = ResultsLogger(problems_json_path, output_json_path)
     return logger.log_results(llm_model, token_count, llm_time, eda_time, design_id,
                               power_report_path, utilization_report_path, timing_report_path,
                               simulation_log_path, synthesis_log_path, implementation_log_path,
-                              sim_passed, simulation_error, verilog_path)
+                              sim_passed, simulation_error, verilog_path,
+                              prompt_mode, prompt_template_version, generation_passed,
+                              pipeline_error_stage)
 
 
 def json_to_csv(json_path, csv_path):
