@@ -293,9 +293,11 @@ class SimulationLogParser:
 def run_full_preprocessing(
     delay_min_ns=6.0,
     delay_max_ns=9.0,
-    freq_min_mhz=100.0,
+    freq_min_mhz=200.0,
     freq_max_mhz=200.0,
-    include_constraints_in_problem=True,
+    include_lut_constraints=False,
+    include_delay_constraints=False,
+    include_constraints_in_problem=False,
     include_timing_constraints=True,
     output_json_name="problems_preprocessed.json",
     seed=None
@@ -318,19 +320,19 @@ def run_full_preprocessing(
         # Step 1: Add IDs
         preprocessor.add_ids()
         
-        # Step 2: Add LUT minimums
+        # Step 2: Optionally retain legacy LUT thresholds.
         preprocessor.input_json_path = output_json  # Update to work on preprocessed file
-        preprocessor.add_lutmin(csv_path)
+        if include_lut_constraints:
+            preprocessor.add_lutmin(csv_path)
         
-        # Step 3/4: Add or remove timing constraints
+        # Step 3: Apply the SECDA-DSE 200 MHz clock target where a clock exists.
         if include_timing_constraints:
-            preprocessor.add_delay_constraints(delay_min_ns, delay_max_ns)
+            if include_delay_constraints:
+                preprocessor.add_delay_constraints(delay_min_ns, delay_max_ns)
             preprocessor.add_clock_constraints(freq_min_mhz, freq_max_mhz)
         else:
-            # Keep sampled clock frequency targets for post-run checks, but do not
-            # emit explicit clock/delay constraints into the dataset.
             preprocessor.add_clock_constraints(freq_min_mhz, freq_max_mhz)
-            preprocessor.remove_timing_constraints(keep_clock_frequency=True)
+            preprocessor.remove_timing_constraints()
         
         # Step 5: Optionally enrich prompts with objectives
         if include_constraints_in_problem:
@@ -365,8 +367,18 @@ def dataset_preprocess():
     parser = argparse.ArgumentParser(description="Preprocess ResBench Dataset")
     parser.add_argument("--delay_min_ns", type=float, default=6.0, help="Minimum delay constraint in nanoseconds")
     parser.add_argument("--delay_max_ns", type=float, default=9.0, help="Maximum delay constraint in nanoseconds")
-    parser.add_argument("--freq_min_mhz", type=float, default=100.0, help="Minimum clock frequency in MHz")
+    parser.add_argument("--freq_min_mhz", type=float, default=200.0, help="Minimum clock frequency in MHz")
     parser.add_argument("--freq_max_mhz", type=float, default=200.0, help="Maximum clock frequency in MHz")
+    parser.add_argument(
+        "--include_lut_constraints",
+        action="store_true",
+        help="Retain legacy per-design LUT limits in the generated dataset",
+    )
+    parser.add_argument(
+        "--include_delay_constraints",
+        action="store_true",
+        help="Add randomized per-design maximum-delay targets",
+    )
     parser.add_argument(
         "--output_json_name",
         type=str,
@@ -377,8 +389,8 @@ def dataset_preprocess():
         "--include_constraints_in_problem",
         dest="include_constraints_in_problem",
         action="store_true",
-        default=True,
-        help="Include LUT/timing constraints in each Problem field"
+        default=False,
+        help="Append any enabled LUT/timing constraints to each Problem field"
     )
     parser.add_argument(
         "--exclude_constraints_in_problem",
@@ -412,6 +424,8 @@ def dataset_preprocess():
         delay_max_ns=args.delay_max_ns,
         freq_min_mhz=args.freq_min_mhz,
         freq_max_mhz=args.freq_max_mhz,
+        include_lut_constraints=args.include_lut_constraints,
+        include_delay_constraints=args.include_delay_constraints,
         include_constraints_in_problem=args.include_constraints_in_problem,
         include_timing_constraints=args.include_timing_constraints,
         output_json_name=args.output_json_name,

@@ -19,6 +19,7 @@ from EDA_Interface.Vivado import VivadoInterface
 from Evaluation.ResBench.Analysis.ResBenchAnalysis import ReportParser
 from LLM_Interface.LLMClient import LLMClient
 from utils import (
+    DEFAULT_FPGA_PART,
     SYSTEM_PROMPT,
     DESIGN_PROMPT,
     PipelineLogger,
@@ -96,7 +97,8 @@ CONSTRAINTS_PROMPT = (
     "Considering the input design, provide these outputs, using these markers in the response: "
     "Constraints file (.xdc): start marker '// Start Constraints', end marker '// End Constraints'. "
     "Only clock information. No comments in the constraints file. "
-    "For now, constraint the clock signal only as indicated by the user."
+    "Use the specified period when available; otherwise constrain an existing clock to 5.000 ns (200 MHz). "
+    "If the design has no clock port, return an empty constraints section. Do not invent a clock."
 )
 
 RECOMMENDATION_PROMPT = (
@@ -191,7 +193,7 @@ def _runtime_config():
         "max_tokens": int(os.getenv("TEST_MAX_TOKENS", "30000")),
         "temperature": float(os.getenv("TEST_TEMPERATURE", "1.0")),
         "top_p": float(os.getenv("TEST_TOP_P", "1.0")),
-        "fpga_part": os.getenv("TEST_FPGA_PART", "xc7z020clg400-1"),
+        "fpga_part": os.getenv("TEST_FPGA_PART", DEFAULT_FPGA_PART),
         "verbose": _parse_bool_env("TEST_VERBOSE", default=False),
         "debug_dir": resolve_debug_dir(TESTS_DIR, "LAMDA_DEBUG"),
         "use_prompt_templates": _parse_prompt_templates_toggle(
@@ -375,6 +377,7 @@ class TestPipelineFlow:
                     max_tokens=cfg["max_tokens"],
                     temperature=cfg["temperature"],
                     top_p=cfg["top_p"],
+                    force_generation_on_repetition=True,
                 )
                 logger.log_llm(
                     "01_design_generation",
@@ -686,7 +689,7 @@ def _parse_cli_args():
     parser.add_argument("--max_tokens", type=int, default=30000, help="Max tokens for LLM generation, including reasoning.")
     parser.add_argument("--temperature", type=float, default=1.0, help="Sampling temperature for LLM generation.")
     parser.add_argument("--top_p", type=float, default=1.0, help="Top-p value for LLM generation.")
-    parser.add_argument("--fpga_part", default="xc7z020clg400-1", help="Target FPGA part number.")
+    parser.add_argument("--fpga_part", default=DEFAULT_FPGA_PART, help="Target FPGA part number.")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose Vivado/checker logs.")
     template_group = parser.add_mutually_exclusive_group()
     template_group.add_argument(

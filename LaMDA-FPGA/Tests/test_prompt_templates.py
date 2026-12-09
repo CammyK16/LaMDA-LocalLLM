@@ -59,6 +59,13 @@ def test_prompt_templates_render_stage_context(template_name, values, expected_t
 
     assert expected_text in rendered
     assert not Run_Test.PROMPT_PLACEHOLDER.search(rendered)
+    if template_name == "design_v1.txt":
+        assert "Optimize for low LUT usage" in rendered
+        assert "5.000 ns (200 MHz)" in rendered
+        assert "Do not use comments as a scratchpad" in rendered
+        assert "do not include reasoning" in Run_Test.SYSTEM_PROMPT
+    if template_name == "constraints_v1.txt":
+        assert "5.000 ns period (200 MHz)" in rendered
 
 
 def test_prompt_template_requires_all_placeholders():

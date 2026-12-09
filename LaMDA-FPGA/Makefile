@@ -22,6 +22,7 @@ check_env:
 	@echo "LLM_MODEL: $${LLM_MODEL:-$${TEST_MODEL:-gpt-4o fallback}}"
 	@echo "OLLAMA_BASE_URL: $${OLLAMA_BASE_URL:-http://127.0.0.1:11434/v1 (default)}"
 	@echo "OLLAMA_THINK: $${OLLAMA_THINK:-true (default)}"
+	@echo "OLLAMA_THINK_LEVEL: $${OLLAMA_THINK_LEVEL:-low (default)}"
 	@echo "LAMDA_DEBUG: $${LAMDA_DEBUG:-0 (disabled)}"
 	@echo ""
 	@if [ -z "$${VIVADO_PATH}" ]; then \

@@ -10,16 +10,21 @@ ANALYSIS_DIR ?= $(RESBENCH_ROOT)/Analysis
 
 # Experiment parameters
 ID_START ?= 1
-ID_END ?= 56
+ID_END ?= 5
 ITER ?= 1
 MODEL ?= $(if $(LLM_MODEL),$(LLM_MODEL),gpt-4o)
-MAX_TOKENS ?= 3000
+MAX_TOKENS ?= 30000
+M_TOKENS ?= $(MAX_TOKENS)
 TEMPERATURE ?= 1.5
 TOP_P ?= 0.75
 FPGA_PART ?= xc7z020clg400-1
 DATASET_VARIANT ?= constrained
 PREPROCESS_SEED ?=
 USE_PROMPT_TEMPLATES ?= $(if $(LAMDA_USE_PROMPT_TEMPLATES),$(LAMDA_USE_PROMPT_TEMPLATES),1)
+CLEAN_OUTPUTS ?= 0
+OLLAMA_THINK ?= true
+OLLAMA_THINK_LEVEL ?= low
+export OLLAMA_THINK OLLAMA_THINK_LEVEL
 
 VALID_PROMPT_TEMPLATE_VALUES := 1 0 true false yes no on off True False Yes No On Off TRUE FALSE YES NO ON OFF
 PROMPT_TEMPLATE_TRUE_VALUES := 1 true yes on True Yes On TRUE YES ON
@@ -32,6 +37,17 @@ else
 PROMPT_TEMPLATE_FLAG := --no-prompt-templates
 endif
 
+VALID_CLEAN_OUTPUTS_VALUES := 1 0 true false yes no on off True False Yes No On Off TRUE FALSE YES NO ON OFF
+CLEAN_OUTPUTS_TRUE_VALUES := 1 true yes on True Yes On TRUE YES ON
+ifneq ($(filter $(CLEAN_OUTPUTS),$(VALID_CLEAN_OUTPUTS_VALUES)),$(CLEAN_OUTPUTS))
+$(error CLEAN_OUTPUTS must be one of: 1, 0, true, false, yes, no, on, off)
+endif
+ifneq ($(filter $(CLEAN_OUTPUTS),$(CLEAN_OUTPUTS_TRUE_VALUES)),)
+CLEAN_OUTPUTS_ENABLED := 1
+else
+CLEAN_OUTPUTS_ENABLED := 0
+endif
+
 # CSV processing parameters
 JSON_FILE ?= exp_results.json
 INPUT_CSV ?= full_results.csv
@@ -39,7 +55,7 @@ OUTPUT_CSV ?= summary_results.csv
 
 .PHONY: preprocess_dataset preprocess_dataset_noconstraints run_llm_eda_resbench clean_experiments_log json_to_csv compress_csv generate_csv reorganize_results help
 
-# Preprocess the ResBench dataset with custom constraints
+# Preprocess ResBench with the SECDA-DSE clock target and no hard resource limits
 # Usage: make preprocess_dataset
 preprocess_dataset:
 	@echo "============================================================"
@@ -47,17 +63,15 @@ preprocess_dataset:
 	@echo "============================================================"
 	@( \
 		$(PYTHON) -B $(RESBENCH_ROOT)/Dataset/Preprocessed/ResBenchPreprocessing.py \
-			--delay_min_ns 1.0 \
-			--delay_max_ns 10.0 \
-			--freq_min_mhz 100.0 \
-			--freq_max_mhz 1000.0 \
+			--freq_min_mhz 200.0 \
+			--freq_max_mhz 200.0 \
 			$(if $(PREPROCESS_SEED),--seed $(PREPROCESS_SEED),) \
-			--include_constraints_in_problem \
+			--exclude_constraints_in_problem \
 			--output_json_name problems_preprocessed.json \
 	)
 	@echo "✅ Dataset preprocessing completed!"
 
-# Preprocess the ResBench dataset without embedding constraints in the Problem text
+# Preprocess ResBench without clock constraints or hard resource limits
 # Usage: make preprocess_dataset_noconstraints
 preprocess_dataset_noconstraints:
 	@echo "============================================================"
@@ -65,10 +79,8 @@ preprocess_dataset_noconstraints:
 	@echo "============================================================"
 	@( \
 		$(PYTHON) -B $(RESBENCH_ROOT)/Dataset/Preprocessed/ResBenchPreprocessing.py \
-			--delay_min_ns 1.0 \
-			--delay_max_ns 10.0 \
-			--freq_min_mhz 100.0 \
-			--freq_max_mhz 1000.0 \
+			--freq_min_mhz 200.0 \
+			--freq_max_mhz 200.0 \
 			$(if $(PREPROCESS_SEED),--seed $(PREPROCESS_SEED),) \
 			--exclude_constraints_in_problem \
 			--exclude_timing_constraints \
@@ -87,10 +99,13 @@ run_llm_eda_resbench:
 	@echo "============================================================"
 	@echo "Running ResBench Evaluation Pipeline"
 	@echo "Model: $(MODEL)"
+	@echo "Max tokens: $(M_TOKENS)"
 	@echo "Design IDs: $(ID_START) to $(ID_END)"
 	@echo "Iterations per design: $(ITER)"
 	@echo "Dataset Variant: $(DATASET_VARIANT)"
 	@echo "Prompt templates: $(USE_PROMPT_TEMPLATES)"
+	@echo "Ollama thinking: $(OLLAMA_THINK) (level: $(OLLAMA_THINK_LEVEL))"
+	@echo "Clean outputs after each iteration: $(CLEAN_OUTPUTS_ENABLED)"
 	@echo "============================================================"
 	@( \
 		set -e; \
@@ -102,7 +117,7 @@ run_llm_eda_resbench:
 				cd $(ROOT_DIR) && $(PYTHON) -B Evaluation/ResBench/Run.py \
 					--design_id $$exp_id \
 					--model "$(MODEL)" \
-					--max_tokens $(MAX_TOKENS) \
+					--max_tokens $(M_TOKENS) \
 					--temperature $(TEMPERATURE) \
 					--top_p $(TOP_P) \
 					--fpga_part "$(FPGA_PART)" \
@@ -110,7 +125,9 @@ run_llm_eda_resbench:
 					$(PROMPT_TEMPLATE_FLAG) \
 					--output_json "exp_$(MODEL)_$(DATASET_VARIANT)_$${timestamp}.json" \
 					--verbose; \
-				rm -rf $(ROOT_DIR)/Evaluation/ResBench/Outputs/; \
+				if [ "$(CLEAN_OUTPUTS_ENABLED)" = "1" ]; then \
+					rm -rf "$(ROOT_DIR)/Evaluation/ResBench/Outputs/"; \
+				fi; \
 			done \
 		done \
 	)
@@ -196,6 +213,7 @@ help:
 	@echo ""
 	@echo "  run_llm_eda_resbench   - Run LLM-EDA pipeline on ResBench"
 	@echo "                           Usage: make MODEL=gpt-4o run_llm_eda_resbench"
+	@echo "                           Set CLEAN_OUTPUTS=1 to delete generated Outputs after each iteration (default: 0)"
 	@echo ""
 	@echo "  json_to_csv            - Convert JSON results to full CSV"
 	@echo "                           Usage: make JSON_FILE=exp_results.json json_to_csv"
@@ -216,11 +234,14 @@ help:
 	@echo ""
 	@echo "Parameters:"
 	@echo "  MODEL        - LLM model to use (required for run_llm_eda_resbench)"
+	@echo "  MAX_TOKENS   - Maximum generated tokens, including reasoning (default: 30000)"
+	@echo "  M_TOKENS     - Legacy alias for MAX_TOKENS"
 	@echo "  ID_START     - Starting design ID (default: 1)"
 	@echo "  ID_END       - Ending design ID (default: 56)"
 	@echo "  ITER         - Number of iterations per design (default: 1)"
 	@echo "  DATASET_VARIANT - constrained|noconstraints (default: constrained)"
 	@echo "  USE_PROMPT_TEMPLATES - 1/true/yes/on or 0/false/no/off (default: LAMDA_USE_PROMPT_TEMPLATES or 1)"
+	@echo "  CLEAN_OUTPUTS - 1/true/yes/on deletes generated Outputs after each iteration; default 0 keeps them"
 	@echo "  PREPROCESS_SEED - Integer seed for deterministic preprocessing (optional)"
 	@echo "  JSON_FILE    - Input JSON file name (default: exp_results.json)"
 	@echo "  INPUT_CSV    - Input CSV file name (default: full_results.csv)"
@@ -232,6 +253,7 @@ help:
 	@echo "  make PREPROCESS_SEED=123 preprocess_dataset_noconstraints"
 	@echo "  make preprocess_dataset_noconstraints"
 	@echo "  make MODEL=gpt-4o run_llm_eda_resbench"
+	@echo "  make MODEL=gpt-4o CLEAN_OUTPUTS=1 run_llm_eda_resbench"
 	@echo "  make MODEL=gpt-4o DATASET_VARIANT=noconstraints run_llm_eda_resbench"
 	@echo "  make MODEL=qwen3.6:35b-a3b USE_PROMPT_TEMPLATES=0 ID_START=1 ID_END=8 run_llm_eda_resbench"
 	@echo "  make MODEL=gemini-2.0-flash-exp ID_START=1 ID_END=10 ITER=5 run_llm_eda_resbench"

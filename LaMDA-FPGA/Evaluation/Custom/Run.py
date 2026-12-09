@@ -18,6 +18,7 @@ from LLM_Interface.LLMClient import LLMClient
 from EDA_Interface.Vivado import VivadoInterface
 from Evaluation.ResBench.Analysis.ResBenchAnalysis import ReportParser
 from utils import (
+    DEFAULT_FPGA_PART,
     SYSTEM_PROMPT, 
     DESIGN_PROMPT,
     create_outputs_folder,
@@ -66,7 +67,8 @@ CONSTRAINTS_PROMPT = \
     "Considering the input design, provide these outputs, using these markers in the response: " \
     "Constraints file (.xdc): start marker '// Start Constraints', end marker '// End Constraints'. " \
     "Only clock information. No comments in the constraints file. " \
-    "For now, constraint the clock signal only as indicated by the user."
+    "Use the specified period when available; otherwise constrain an existing clock to 5.000 ns (200 MHz). " \
+    "If the design has no clock port, return an empty constraints section. Do not invent a clock."
 
 RECOMMENDATION_PROMPT = \
     "Considering the implementation reports, summarize key insights and provide possible optimization suggestions. " \
@@ -178,7 +180,8 @@ class TestingPipeline:
             system_prompt=SYSTEM_PROMPT,
             max_tokens=self.args.max_tokens,
             temperature=self.args.temperature,
-            top_p=self.args.top_p
+            top_p=self.args.top_p,
+            force_generation_on_repetition=True,
         )
         exec_time = time.time() - start_time
         
@@ -414,7 +417,7 @@ def parse_arguments():
     parser.add_argument("--top_p", type=float, default=1.0,
                        help="Top-p for LLM sampling")
     
-    parser.add_argument("--fpga_part", type=str, default="xc7z020clg400-1",
+    parser.add_argument("--fpga_part", type=str, default=DEFAULT_FPGA_PART,
                        help="FPGA part number for Vivado")
     
     parser.add_argument("--verbose", action="store_true",

@@ -9,6 +9,9 @@ Syntax and implementation requirements:
 - Use complete, balanced begin/end blocks. Use blocking assignments for combinational logic and nonblocking assignments for clocked state.
 - Preserve specified clock/reset behavior, latency, throughput, signedness, overflow, and corner-case semantics. Do not invent sequential behavior or reset requirements.
 - Avoid inferred latches, delays, simulation-only constructs, file I/O, and unintended extra top-level modules.
+- Do not put reasoning, self-talk, TODOs, alternatives, or progress updates in Verilog comments. Do not use comments as a scratchpad; the module body must contain only design code.
+- Optimize for low LUT usage and low critical-path delay without compromising correctness; these are objectives, not hard limits unless specified.
+- For a clocked design with no specified period, target 5.000 ns (200 MHz). Do not add a clock or clock port that the specification does not define.
 - Keep the implementation synthesizable for Vivado and the target part below. Do not use device-specific primitives unless explicitly required. Keep the module self-contained unless the specification explicitly requires helper modules.
 
 Output exactly the two sections in the scaffold below. Do not add Markdown fences, alternatives, or explanatory prose.

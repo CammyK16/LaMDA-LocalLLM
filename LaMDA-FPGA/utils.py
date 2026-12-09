@@ -12,26 +12,30 @@ from datetime import datetime
 
 
 # Common prompt templates
-SYSTEM_PROMPT = \
-    "You are an expert in FPGA design, Verilog coding, Python coding. \
-    Be always precise on syntax and semantics. Follow what asked and do not ask more questions."
+SYSTEM_PROMPT = (
+    "You are an expert in FPGA design, Verilog coding, and Python coding. "
+    "Be precise on syntax and semantics. Follow the request without asking questions. "
+    "When generating code, do not include reasoning, self-talk, TODOs, or progress updates "
+    "in comments or code; return only the requested artifact."
+)
 
-DESIGN_PROMPT = \
-    "Design the Verilog code of the provided module, following the reported information. \
-     Provide these outputs, using these markers in the response: \
-     1. Design name: start marker '// Start Design name', end marker  '// End Design name', \
-     2. Verilog design: start marker '// Start Verilog Design', end marker '// End Verilog Design'. \
-     Top module name must be the same as the design name. \
-     List of syntax rules to follow: \
-     - Inputs and outputs must be declared in the top module. \
-     - When using blocks, please follows a style like this: \
-        ```verilog \
-        if (condition) begin \
-            // code \
-        end else begin \
-            // code \
-        end \
-        ``` "
+DEFAULT_FPGA_PART = "xc7z020clg400-1"
+DEFAULT_CLOCK_PERIOD_NS = 5.0
+
+DESIGN_PROMPT = (
+    "Design the Verilog code of the provided module, following the reported information. "
+    "Optimize for low LUT usage and low critical-path delay without compromising correctness. "
+    "Treat these as optimization objectives, not hard limits unless the specification sets a limit. "
+    f"For a clocked design with no specified clock period, target a {DEFAULT_CLOCK_PERIOD_NS:.3f} ns period (200 MHz). "
+    "Provide these outputs, using these markers in the response: "
+    "1. Design name: start marker '// Start Design name', end marker  '// End Design name', "
+    "2. Verilog design: start marker '// Start Verilog Design', end marker '// End Verilog Design'. "
+    "Top module name must be the same as the design name. "
+    "Declare all inputs and outputs in the top module. Use complete begin/end blocks. "
+    "Do not put reasoning, self-talk, TODOs, alternatives, or progress updates in Verilog comments. "
+    "Do not add explanatory comments to the RTL; use comments only when required by the specification. "
+    "Return only the requested marker-delimited output."
+)
 
 _PROMPT_PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 

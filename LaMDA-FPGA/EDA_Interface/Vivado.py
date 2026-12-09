@@ -91,6 +91,9 @@ class VivadoInterface:
             # Set the top module for simulation
             set_property top $tb_module [get_filesets sim_1]
 
+            # Run until the testbench calls $finish instead of stopping at 1000 ns
+            set_property xsim.simulate.runtime all [get_filesets sim_1]
+
             # Launch the simulation (behavioral)
             launch_simulation -mode behavioral
 

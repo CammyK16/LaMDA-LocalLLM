@@ -1,9 +1,9 @@
 Task: produce the XDC clock constraint for the supplied design, specification, and target.
 
 Requirements:
-- Constrain only clocks explicitly specified by the user. Use the exact clock port name and period/frequency given in the specification.
+- Use the exact clock port name and period/frequency if the specification gives one. If it declares a clock but gives no period, use a 5.000 ns period (200 MHz).
 - Do not guess package pins, I/O standards, clocks, or timing exceptions.
-- If no clock or clock constraint is specified, return an empty section between the markers.
+- If the design has no clock port, return an empty section between the markers.
 - Use valid Vivado XDC syntax and no comments.
 
 Return only the XDC content between these markers, with no Markdown fences or prose:

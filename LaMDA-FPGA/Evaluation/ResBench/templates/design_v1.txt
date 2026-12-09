@@ -1,6 +1,7 @@
 Generate the RTL implementation for the ResBench task below.
 
 Target FPGA part: {{fpga_part}}
+Default clock period for clocked designs with no specified period: {{default_clock_period_ns}} ns (200 MHz).
 
 The task data is authoritative and is reproduced without modification:
 ----- BEGIN RESBENCH TASK DATA -----
@@ -9,9 +10,11 @@ The task data is authoritative and is reproduced without modification:
 
 Requirements:
 - Implement the behavior in the complete Problem description, including every numeric resource or timing objective.
+- Optimize for low LUT usage and low critical-path delay without compromising functional correctness. Treat these as optimization objectives, not hard limits unless the Problem explicitly specifies a limit.
 - Treat the module identifier and Module header in the task data as authoritative. Preserve the exact top-level module name, ports, directions, widths, signedness, and parameters. Do not add, remove, or rename interface signals.
 - The design name in your response must be exactly the identifier from the task data's `module:` field. The RTL must declare that same module name exactly once.
 - Produce one self-contained, synthesizable Verilog module. Use constructs supported by the existing Vivado Verilog flow. Do not include a testbench, file I/O, simulation delays, or simulation-only behavior.
+- Do not put reasoning, self-talk, TODOs, alternatives, or progress updates in Verilog comments. Do not use comments as a scratchpad; the module body must contain only design code.
 - Respect the target FPGA part, but do not invent pins, clocks, resets, or device-specific primitives that the task does not specify.
 - Preserve functional correctness; do not sacrifice required behavior to pursue resource or timing objectives.
 

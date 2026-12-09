@@ -17,6 +17,8 @@ from EDA_Interface.Vivado import VivadoInterface
 from Evaluation.ResBench.Dataset.Preprocessed.ResBenchPreprocessing import get_design_from_dataset
 from Evaluation.ResBench.Analysis.ResBenchAnalysis import log_results
 from utils import (
+    DEFAULT_CLOCK_PERIOD_NS,
+    DEFAULT_FPGA_PART,
     SYSTEM_PROMPT,
     DESIGN_PROMPT,
     create_outputs_folder,
@@ -43,7 +45,11 @@ DATASET_FILES = {
 PROMPT_TEMPLATE_DIR = os.path.join(RESBENCH_DIR, "templates")
 PROMPT_TEMPLATE_NAME = "design_v1.txt"
 PROMPT_TEMPLATE_VERSION = "design_v1"
-PROMPT_TEMPLATE_FIELDS = {"task_context", "fpga_part"}
+PROMPT_TEMPLATE_FIELDS = {
+    "task_context",
+    "fpga_part",
+    "default_clock_period_ns",
+}
 PROMPT_MARKERS = (
     "// Start Design name",
     "// End Design name",
@@ -134,14 +140,18 @@ def _validate_and_extract_response(content, expected_module):
     return expected_module, rtl
 
 
-def create_output_directories():
-    """Create necessary output directories for ResBench evaluation."""
+def create_output_directories(output_dir=OUTPUTS_DIR):
+    """Create necessary output directories for one ResBench run."""
+    design_files_dir = os.path.join(output_dir, "Design_Files")
+    vivado_project_dir = os.path.join(output_dir, "vivado_project")
+    vivado_logs_dir = os.path.join(output_dir, "vivado_logs")
+    vivado_reports_dir = os.path.join(vivado_project_dir, "reports")
     create_outputs_folder(
-        DESIGN_FILES_DIR,
-        VIVADO_PROJECT_DIR,
-        VIVADO_LOGS_DIR,
-        os.path.join(VIVADO_REPORTS_DIR, "Synthesis"),
-        os.path.join(VIVADO_REPORTS_DIR, "Implementation")
+        design_files_dir,
+        vivado_project_dir,
+        vivado_logs_dir,
+        os.path.join(vivado_reports_dir, "Synthesis"),
+        os.path.join(vivado_reports_dir, "Implementation")
     )
 
 
@@ -159,7 +169,16 @@ class ResBenchPipeline:
         self.pipeline_error_stage = None
         self.generation_passed = False
         self.generated_design_path = None
+        self._configure_output_paths()
         self.dataset_path = self._resolve_dataset_path()
+
+    def _configure_output_paths(self):
+        run_id = f"design_{self.args.design_id}_{time.time_ns()}"
+        self.run_output_dir = os.path.join(OUTPUTS_DIR, run_id)
+        self.design_files_dir = os.path.join(self.run_output_dir, "Design_Files")
+        self.vivado_project_dir = os.path.join(self.run_output_dir, "vivado_project")
+        self.vivado_logs_dir = os.path.join(self.run_output_dir, "vivado_logs")
+        self.vivado_reports_dir = os.path.join(self.vivado_project_dir, "reports")
 
     def _resolve_dataset_path(self):
         """Resolve dataset path from explicit file or variant selection."""
@@ -174,11 +193,14 @@ class ResBenchPipeline:
     def run(self):
         """Execute the complete ResBench evaluation pipeline."""
         try:
-            create_output_directories()
+            if not hasattr(self, "run_output_dir"):
+                self._configure_output_paths()
+            create_output_directories(self.run_output_dir)
+            print(f"Run artifacts: {self.run_output_dir}")
 
             prompt_file = get_design_from_dataset(
                 self.dataset_path,
-                DESIGN_FILES_DIR, 
+                self.design_files_dir,
                 self.args.design_id, 
                 self.args.verbose
             )
@@ -191,6 +213,16 @@ class ResBenchPipeline:
                 print("\n=== Generating Verilog Design ===")
             try:
                 self._generate_design(prompt_file)
+            except KeyboardInterrupt:
+                self.pipeline_error_stage = "generation"
+                self.pipeline_error = "Generation interrupted by user."
+                print("Generation interrupted; saving partial generation metrics.")
+                self._log_results(
+                    sim_passed=False,
+                    eda_time=0.0,
+                    pipeline_error=self.pipeline_error,
+                )
+                return 0
             except Exception as e:
                 self.pipeline_error_stage = "generation"
                 self.pipeline_error = str(e)
@@ -268,23 +300,46 @@ class ResBenchPipeline:
         expected_module = _extract_expected_module(prompt_content)
         full_prompt = self._build_design_prompt(prompt_content)
         start_time = time.time()
-        content, tokens = self.llm_client.generate_content(
-            prompt=full_prompt,
-            system_prompt=SYSTEM_PROMPT,
-            max_tokens=self.args.max_tokens,
-            temperature=self.args.temperature,
-            top_p=self.args.top_p
-        )
-        exec_time = time.time() - start_time
-        
-        self.total_tokens += tokens
-        self.total_llm_time += exec_time
+        generation_completed = False
+        run_output_dir = getattr(self, "run_output_dir", DESIGN_FILES_DIR)
+        reasoning_path = os.path.join(run_output_dir, "llm_reasoning.txt")
+        try:
+            with open(reasoning_path, "w", encoding="utf-8") as reasoning_file:
+                def save_reasoning_chunk(chunk):
+                    reasoning_file.write(chunk)
+                    reasoning_file.flush()
+
+                content, tokens = self.llm_client.generate_content(
+                    prompt=full_prompt,
+                    system_prompt=SYSTEM_PROMPT,
+                    max_tokens=self.args.max_tokens,
+                    temperature=self.args.temperature,
+                    top_p=self.args.top_p,
+                    verbose=self.args.verbose,
+                    reasoning_callback=save_reasoning_chunk,
+                    force_generation_on_repetition=True,
+                )
+            generation_completed = True
+        finally:
+            exec_time = time.time() - start_time
+            self.total_llm_time += exec_time
+            if generation_completed:
+                self.total_tokens += tokens
+            else:
+                self.total_tokens += getattr(
+                    self.llm_client, "last_token_count", 0
+                )
+
+        response_path = os.path.join(run_output_dir, "llm_response.txt")
+        with open(response_path, "w", encoding="utf-8") as response_file:
+            response_file.write(content if isinstance(content, str) else repr(content))
 
         self.design_name, rtl = _validate_and_extract_response(
             content, expected_module
         )
+        design_files_dir = getattr(self, "design_files_dir", DESIGN_FILES_DIR)
         self.generated_design_path = os.path.join(
-            DESIGN_FILES_DIR, f"{self.design_name}.v"
+            design_files_dir, f"{self.design_name}.v"
         )
         with open(self.generated_design_path, "w", encoding="utf-8") as design_file:
             design_file.write(rtl)
@@ -304,6 +359,7 @@ class ResBenchPipeline:
                 {
                     "task_context": task_context,
                     "fpga_part": self.args.fpga_part,
+                    "default_clock_period_ns": f"{DEFAULT_CLOCK_PERIOD_NS:.3f}",
                 },
                 PROMPT_TEMPLATE_FIELDS,
             )
@@ -311,26 +367,39 @@ class ResBenchPipeline:
     
     def _run_simulation(self):
         """Run Vivado simulation."""
+        vivado_project_dir = getattr(self, "vivado_project_dir", VIVADO_PROJECT_DIR)
+        vivado_logs_dir = getattr(self, "vivado_logs_dir", VIVADO_LOGS_DIR)
+        design_files_dir = getattr(self, "design_files_dir", DESIGN_FILES_DIR)
         self.vivado.run_vivado(
             project_name=self.design_name,
-            project_dir=VIVADO_PROJECT_DIR,
-            log_path=VIVADO_LOGS_DIR,
-            design_files_dir=DESIGN_FILES_DIR,
+            project_dir=vivado_project_dir,
+            log_path=vivado_logs_dir,
+            design_files_dir=design_files_dir,
             fpga_part=self.args.fpga_part,
             mode='sim',
             verbose=self.args.verbose
         )
         
-        sim_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_sim.log")
+        sim_log = os.path.join(
+            vivado_project_dir,
+            f"{self.design_name}.sim",
+            "sim_1",
+            "behav",
+            "xsim",
+            "simulate.log",
+        )
         return check_simulation_passed(sim_log, verbose=self.args.verbose)
     
     def _run_synthesis(self):
         """Run Vivado synthesis."""
+        vivado_project_dir = getattr(self, "vivado_project_dir", VIVADO_PROJECT_DIR)
+        vivado_logs_dir = getattr(self, "vivado_logs_dir", VIVADO_LOGS_DIR)
+        design_files_dir = getattr(self, "design_files_dir", DESIGN_FILES_DIR)
         self.vivado.run_vivado(
             project_name=self.design_name,
-            project_dir=VIVADO_PROJECT_DIR,
-            log_path=VIVADO_LOGS_DIR,
-            design_files_dir=DESIGN_FILES_DIR,
+            project_dir=vivado_project_dir,
+            log_path=vivado_logs_dir,
+            design_files_dir=design_files_dir,
             fpga_part=self.args.fpga_part,
             mode='synth',
             verbose=self.args.verbose
@@ -338,11 +407,14 @@ class ResBenchPipeline:
     
     def _run_implementation(self):
         """Run Vivado implementation."""
+        vivado_project_dir = getattr(self, "vivado_project_dir", VIVADO_PROJECT_DIR)
+        vivado_logs_dir = getattr(self, "vivado_logs_dir", VIVADO_LOGS_DIR)
+        design_files_dir = getattr(self, "design_files_dir", DESIGN_FILES_DIR)
         self.vivado.run_vivado(
             project_name=self.design_name,
-            project_dir=VIVADO_PROJECT_DIR,
-            log_path=VIVADO_LOGS_DIR,
-            design_files_dir=DESIGN_FILES_DIR,
+            project_dir=vivado_project_dir,
+            log_path=vivado_logs_dir,
+            design_files_dir=design_files_dir,
             fpga_part=self.args.fpga_part,
             mode='impl',
             verbose=self.args.verbose
@@ -350,13 +422,17 @@ class ResBenchPipeline:
     
     def _log_results(self, sim_passed, eda_time, pipeline_error=None):
         """Log experimental results."""
+        vivado_reports_dir = getattr(
+            self, "vivado_reports_dir", VIVADO_REPORTS_DIR
+        )
+        vivado_logs_dir = getattr(self, "vivado_logs_dir", VIVADO_LOGS_DIR)
         if self.generation_passed:
-            power_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "power_report.txt")
-            utilization_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "utilization_report.txt")
-            timing_report = os.path.join(VIVADO_REPORTS_DIR, "implementation", "timing_report.txt")
-            simulation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_sim.log")
-            synthesis_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_synth.log")
-            implementation_log = os.path.join(VIVADO_LOGS_DIR, f"{self.design_name}_impl.log")
+            power_report = os.path.join(vivado_reports_dir, "implementation", "power_report.txt")
+            utilization_report = os.path.join(vivado_reports_dir, "implementation", "utilization_report.txt")
+            timing_report = os.path.join(vivado_reports_dir, "implementation", "timing_report.txt")
+            simulation_log = os.path.join(vivado_logs_dir, f"{self.design_name}_sim.log")
+            synthesis_log = os.path.join(vivado_logs_dir, f"{self.design_name}_synth.log")
+            implementation_log = os.path.join(vivado_logs_dir, f"{self.design_name}_impl.log")
         else:
             power_report = utilization_report = timing_report = None
             simulation_log = synthesis_log = implementation_log = None
@@ -403,6 +479,12 @@ class ResBenchPipeline:
             prompt_template_version=prompt_template_version,
             generation_passed=self.generation_passed,
             pipeline_error_stage=self.pipeline_error_stage,
+            generation_metrics=getattr(
+                self.llm_client, "last_generation_metrics", None
+            ),
+            stopped_repetition=getattr(
+                self.llm_client, "last_stopped_repetition", False
+            ),
         )
 
         self._print_result_summary(module_info, output_json)
@@ -420,10 +502,15 @@ class ResBenchPipeline:
             "module",
             "llm_model",
             "Generation",
+            "stoppedRepetition",
             "prompt_mode",
             "prompt_template_version",
             "token_count",
             "llm_time [s]",
+            "reasoning_time [s]",
+            "response_generation_time [s]",
+            "reasoning_tokens_per_second_estimate",
+            "response_tokens_per_second_estimate",
             "eda_time [s]",
             "Functional Verification",
             "Synthesis",
@@ -454,14 +541,18 @@ def parse_arguments():
     
     parser.add_argument("--model", type=str, default=os.getenv("LLM_MODEL", "gpt-4o"),
                        help="LLM model name (e.g., gpt-4o, gemini-2.0-flash-exp)")
-    parser.add_argument("--max_tokens", type=int, default=3000,
-                       help="Maximum tokens for LLM generation")
+    parser.add_argument(
+        "--max_tokens",
+        type=int,
+        default=int(os.getenv("MAX_TOKENS", "30000")),
+        help="Maximum generated tokens, including reasoning",
+    )
     parser.add_argument("--temperature", type=float, default=1.0,
                        help="Temperature for LLM sampling")
     parser.add_argument("--top_p", type=float, default=1.0,
                        help="Top-p for LLM sampling")
     
-    parser.add_argument("--fpga_part", type=str, default="xc7z020clg400-1",
+    parser.add_argument("--fpga_part", type=str, default=DEFAULT_FPGA_PART,
                        help="FPGA part number for Vivado")
     
     parser.add_argument("--output_json", type=str, default="exp_results.json",

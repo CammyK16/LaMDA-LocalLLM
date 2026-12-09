@@ -49,6 +49,7 @@ export LLM_PROVIDER="ollama"
 export LLM_MODEL="qwen3.6:35b-a3b"
 export OLLAMA_BASE_URL="http://127.0.0.1:11434/v1"
 export OLLAMA_THINK="${OLLAMA_THINK:-true}"
+export OLLAMA_THINK_LEVEL="${OLLAMA_THINK_LEVEL:-low}"
 ```
 
 Load `.env` and activate the virtual environment:
@@ -95,7 +96,7 @@ python -B Evaluation/ResBench/Run.py --design_id 1 --model qwen3.6:35b-a3b
 
 ## 5. Thinking / Reasoning Models
 
-For thinking-capable models (e.g. Qwen3/3.6), `LLMClient.py` maps `OLLAMA_THINK` to `reasoning_effort` (`"medium"` when enabled, `"none"` when disabled):
+For thinking-capable models (e.g. Qwen3/3.6), `LLMClient.py` maps `OLLAMA_THINK` to `reasoning_effort` (`OLLAMA_THINK_LEVEL`, default `"low"`, when enabled; `"none"` when disabled). ResBench's Makefile exports these settings to each `Run.py` process. Confirm that the selected level is supported by the model's `/api/show` `thinking.values`:
 
 ```bash
 # Disable reasoning for faster runs

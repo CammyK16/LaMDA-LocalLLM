@@ -10,4 +10,4 @@ Outputs:
   - cout: Carry output
 
 The design should cascade four full adders to compute a+b+cin.
-Clock constraint: 100 MHz (10 ns period)
+Clock constraint: 200 MHz (5 ns period)

@@ -204,7 +204,8 @@ class ResultsLogger:
                     synthesis_log_path=None, implementation_log_path=None,
                     sim_passed=False, simulation_error=None, verilog_path=None,
                     prompt_mode="legacy", prompt_template_version=None,
-                    generation_passed=True, pipeline_error_stage=None):
+                    generation_passed=True, pipeline_error_stage=None,
+                    generation_metrics=None, stopped_repetition=False):
         """Log module ID, verification status, and design metrics to JSON."""
         # Load problems.json
         with open(self.problems_json_path, 'r', encoding='utf-8') as f:
@@ -219,8 +220,28 @@ class ResultsLogger:
 
         module_info.update({
             "Generation": "PASS" if generation_passed else "FAIL",
+            "stoppedRepetition": bool(stopped_repetition),
             "prompt_mode": prompt_mode,
             "prompt_template_version": prompt_template_version,
+        })
+        generation_metrics = generation_metrics or {}
+        module_info.update({
+            "reasoning_time [s]": generation_metrics.get("reasoning_time_s"),
+            "response_generation_time [s]": generation_metrics.get(
+                "response_generation_time_s"
+            ),
+            "reasoning_token_count_estimate": generation_metrics.get(
+                "reasoning_token_count_estimate"
+            ),
+            "response_token_count_estimate": generation_metrics.get(
+                "response_token_count_estimate"
+            ),
+            "reasoning_tokens_per_second_estimate": generation_metrics.get(
+                "reasoning_tokens_per_second_estimate"
+            ),
+            "response_tokens_per_second_estimate": generation_metrics.get(
+                "response_tokens_per_second_estimate"
+            ),
         })
         if pipeline_error_stage:
             module_info["pipeline_error_stage"] = pipeline_error_stage
@@ -351,67 +372,83 @@ class ResultsLogger:
     
     def _check_constraints(self, module_info, data):
         """Check LUT and delay/clock constraints."""
+        lut_min = None
+        delay_max = None
+        clock_freq_mhz = module_info.get("Clock Frequency [MHz]")
+        clock_constraint = module_info.get("Clock Constraint")
+
+        if isinstance(data, dict):
+            for designs_list in data.values():
+                if isinstance(designs_list, list):
+                    for item in designs_list:
+                        if (
+                            isinstance(item, dict)
+                            and item.get("ID") == module_info.get("ID")
+                        ):
+                            lut_min = item.get("LUTmin")
+                            delay_max = item.get("DelayMax [ns]")
+                            if clock_freq_mhz is None:
+                                clock_freq_mhz = item.get("Clock Frequency [MHz]")
+                            if clock_constraint is None:
+                                clock_constraint = item.get("Clock Constraint")
+                            break
+
+        has_lut_limit = lut_min not in (None, "", "NA")
+        has_delay_target = delay_max not in (None, "", "NA")
+        has_clock_constraint = clock_constraint not in (None, "", "NA")
+        has_clock_frequency = clock_freq_mhz not in (None, "", "NA")
+        has_clock_target = has_clock_constraint or has_clock_frequency
+
         # Constraints are only meaningful when all evaluation stages pass.
         fv_ok = str(module_info.get("Functional Verification", "")).upper() == "PASS"
         syn_ok = str(module_info.get("Synthesis", "")).upper() == "PASS"
         impl_ok = str(module_info.get("Implementation", "")).upper() == "PASS"
 
         if not (fv_ok and syn_ok and impl_ok):
-            module_info["LUTConstraint"] = "FAIL"
-            module_info["DelayConstraint"] = "FAIL"
+            module_info["LUTConstraint"] = (
+                "FAIL" if has_lut_limit else "NOT ENFORCED"
+            )
+            module_info["DelayConstraint"] = (
+                "FAIL" if has_delay_target or has_clock_target else "NOT ENFORCED"
+            )
             return
-
-        lut_min = None
-        delay_max = None
-        clock_freq_mhz = module_info.get("Clock Frequency [MHz]")
-        
-        # Find constraints for this design
-        if isinstance(data, dict):
-            for designs_list in data.values():
-                if isinstance(designs_list, list):
-                    for item in designs_list:
-                        if isinstance(item, dict) and item.get("ID") == module_info.get("ID"):
-                            lut_min = item.get("LUTmin")
-                            delay_max = item.get("DelayMax [ns]")
-                            if clock_freq_mhz is None:
-                                clock_freq_mhz = item.get("Clock Frequency [MHz]")
-                            break
-                if lut_min is not None:
-                    break
         
         # Check LUT constraint
         luts_used = module_info.get("LUTs")
         try:
-            if lut_min is not None and luts_used is not None and float(luts_used) <= float(lut_min):
+            if not has_lut_limit:
+                module_info["LUTConstraint"] = "NOT ENFORCED"
+            elif luts_used is not None and float(luts_used) <= float(lut_min):
                 module_info["LUTConstraint"] = "PASS"
             else:
                 module_info["LUTConstraint"] = "FAIL"
-        except Exception:
+        except (TypeError, ValueError):
             module_info["LUTConstraint"] = "FAIL"
         
         # Check delay or clock constraint
         delay_val = module_info.get("Data Path Delay [ns]")
         slack_val = module_info.get("Slack [ns]")
-        clock_constraint = module_info.get("Clock Constraint")
         
         try:
-            if clock_constraint not in ["", None]:
+            if has_clock_constraint:
                 if slack_val is not None and float(slack_val) >= 0:
                     module_info["DelayConstraint"] = "PASS"
                 else:
                     module_info["DelayConstraint"] = "FAIL"
-            elif clock_freq_mhz is not None and delay_val is not None and float(clock_freq_mhz) > 0:
+            elif has_clock_frequency and delay_val is not None and float(clock_freq_mhz) > 0:
                 clock_period_ns = 1000.0 / float(clock_freq_mhz)
                 if float(delay_val) <= clock_period_ns:
                     module_info["DelayConstraint"] = "PASS"
                 else:
                     module_info["DelayConstraint"] = "FAIL"
+            elif not has_delay_target:
+                module_info["DelayConstraint"] = "NOT ENFORCED"
             else:
-                if delay_max is not None and delay_val is not None and float(delay_val) <= float(delay_max):
+                if delay_val is not None and float(delay_val) <= float(delay_max):
                     module_info["DelayConstraint"] = "PASS"
                 else:
                     module_info["DelayConstraint"] = "FAIL"
-        except Exception:
+        except (TypeError, ValueError):
             module_info["DelayConstraint"] = "FAIL"
     
     def _add_error_descriptions(self, module_info, sim_passed, simulation_log_path,
@@ -1101,7 +1138,8 @@ def log_results(llm_model, token_count, llm_time, eda_time, design_id,
                 implementation_log_path=None, sim_passed=False,
                 simulation_error=None, verilog_path=None, prompt_mode="legacy",
                 prompt_template_version=None, generation_passed=True,
-                pipeline_error_stage=None):
+                pipeline_error_stage=None, generation_metrics=None,
+                stopped_repetition=False):
     """Legacy wrapper for ResultsLogger.log_results."""
     logger = ResultsLogger(problems_json_path, output_json_path)
     return logger.log_results(llm_model, token_count, llm_time, eda_time, design_id,
@@ -1109,7 +1147,8 @@ def log_results(llm_model, token_count, llm_time, eda_time, design_id,
                               simulation_log_path, synthesis_log_path, implementation_log_path,
                               sim_passed, simulation_error, verilog_path,
                               prompt_mode, prompt_template_version, generation_passed,
-                              pipeline_error_stage)
+                              pipeline_error_stage, generation_metrics,
+                              stopped_repetition)
 
 
 def json_to_csv(json_path, csv_path):
